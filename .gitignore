@@ -1,0 +1,28 @@
+# Godot 4 ignores
+.godot/
+/android/
+export_presets.cfg
+*.translation
+
+# Build & export outputs
+build/
+exports/
+*.exe
+*.apk
+*.aab
+*.pck
+*.zip
+
+# Blender backup & temp files
+*.blend1
+*.blend2
+*.blend@
+*.tmp
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.log
