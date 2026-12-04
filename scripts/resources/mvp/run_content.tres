@@ -1,0 +1,132 @@
+[gd_resource type="Resource" load_steps=20 format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/run_content.gd" id="1_content"]
+[ext_resource type="Script" path="res://scripts/resources/weapon_definition.gd" id="2_weapon"]
+[ext_resource type="Script" path="res://scripts/resources/weapon_quality.gd" id="3_quality"]
+[ext_resource type="Script" path="res://scripts/resources/gold_card.gd" id="4_card"]
+[ext_resource type="Script" path="res://scripts/resources/map_quality.gd" id="5_map"]
+[ext_resource type="Script" path="res://scripts/resources/npc_quest.gd" id="6_quest"]
+
+[sub_resource type="Resource" id="Pulse"]
+script = ExtResource("2_weapon")
+id = "pulse_assault"
+display_name = "脉冲突击"
+fire_mode = "automatic"
+damage = 12.0
+shots_per_second = 7.5
+magazine_size = 24
+reload_seconds = 1.25
+
+[sub_resource type="Resource" id="Gravity"]
+script = ExtResource("2_weapon")
+id = "gravity_collapse"
+display_name = "引力坍缩"
+fire_mode = "singularity"
+damage = 46.0
+shots_per_second = 1.1
+magazine_size = 4
+reload_seconds = 1.65
+pull_radius = 4.0
+
+[sub_resource type="Resource" id="WeaponQuality"]
+script = ExtResource("3_quality")
+names = PackedStringArray("白", "绿", "蓝", "紫", "金", "红")
+subtiers = PackedInt32Array(2, 3, 4, 5, 5, 5)
+
+[sub_resource type="Resource" id="Card0"]
+script = ExtResource("4_card")
+id = "shield_on_kill"
+display_name = "击杀回盾"
+weapon_id = ""
+effect_id = "shield_on_kill"
+magnitude = 0.05
+max_copies = 0
+
+[sub_resource type="Resource" id="Card1"]
+script = ExtResource("4_card")
+id = "dash_recovery"
+display_name = "曲率残影"
+weapon_id = ""
+effect_id = "dash_cooldown_reduction"
+magnitude = 0.08
+max_copies = 0
+
+[sub_resource type="Resource" id="Card2"]
+script = ExtResource("4_card")
+id = "environment_damage"
+display_name = "环境增幅"
+weapon_id = ""
+effect_id = "environment_damage_multiplier"
+magnitude = 0.2
+max_copies = 0
+
+[sub_resource type="Resource" id="Card3"]
+script = ExtResource("4_card")
+id = "pulse_chain"
+display_name = "脉冲连锁"
+weapon_id = "pulse_assault"
+effect_id = "critical_chain"
+magnitude = 0.25
+max_copies = 1
+
+[sub_resource type="Resource" id="Card4"]
+script = ExtResource("4_card")
+id = "gravity_echo"
+display_name = "引力回响"
+weapon_id = "gravity_collapse"
+effect_id = "singularity_echo"
+magnitude = 0.35
+max_copies = 1
+
+[sub_resource type="Resource" id="Tier0"]
+script = ExtResource("5_map")
+display_name = "白"
+enemy_strength_percent = 100
+reward_percent = 100
+simultaneous_hazards = 1
+elite_affix_count = 0
+affix_pool = PackedStringArray("solar_flare")
+
+[sub_resource type="Resource" id="Tier1"]
+script = ExtResource("5_map")
+display_name = "绿"
+enemy_strength_percent = 120
+reward_percent = 120
+simultaneous_hazards = 1
+elite_affix_count = 1
+affix_pool = PackedStringArray("solar_flare", "gravity_wave")
+
+[sub_resource type="Resource" id="Tier2"]
+script = ExtResource("5_map")
+display_name = "金"
+enemy_strength_percent = 150
+reward_percent = 150
+simultaneous_hazards = 2
+elite_affix_count = 2
+affix_pool = PackedStringArray("solar_flare", "gravity_wave", "dark_domain")
+
+[sub_resource type="Resource" id="Tier3"]
+script = ExtResource("5_map")
+display_name = "红"
+enemy_strength_percent = 190
+reward_percent = 190
+simultaneous_hazards = 2
+elite_affix_count = 3
+affix_pool = PackedStringArray("solar_flare", "gravity_wave", "dark_domain", "unstable_orbit")
+
+[sub_resource type="Resource" id="Engineer"]
+script = ExtResource("6_quest")
+id = "curvature_engineer"
+npc_name = "曲率工程师"
+material_id = "curvature_sample"
+material_count = 2
+reward_weight = 4
+grants_gold_card = true
+
+[resource]
+script = ExtResource("1_content")
+weapons = Array[ExtResource("2_weapon")]([SubResource("Pulse"), SubResource("Gravity")])
+weapon_quality = SubResource("WeaponQuality")
+gold_cards = Array[ExtResource("4_card")]([SubResource("Card0"), SubResource("Card1"), SubResource("Card2"), SubResource("Card3"), SubResource("Card4")])
+map_qualities = Array[ExtResource("5_map")]([SubResource("Tier0"), SubResource("Tier1"), SubResource("Tier2"), SubResource("Tier3")])
+npc_quests = Array[ExtResource("6_quest")]([SubResource("Engineer")])
