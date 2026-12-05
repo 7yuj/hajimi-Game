@@ -2,7 +2,10 @@ extends CharacterBody3D
 ## 3D 敌方单位：近战突袭、远程弹幕、词缀精英与多阶段 Boss（含控制抗性）。
 
 signal killed(enemy: Node3D, by_hazard: bool)
+signal boss_attack_telegraphed(pattern: String, direction: Vector3, seconds: float)
 
+const Encounters = preload("res://scripts/combat/encounter_catalog.gd")
+const BossAI = preload("res://scripts/combat/boss_ai.gd")
 const ProjectileScene := preload("res://scenes/weapons/projectile_3d.tscn")
 
 var archetype: String = "rusher" # "rusher", "sentinel", "elite", "boss"
@@ -16,19 +19,25 @@ var arena_half: float = 13.0
 var pull_resistance_scale: float = 1.0
 var knockback_resistance_scale: float = 1.0
 var flare_damage_scale: float = 1.0
+var boss_ai: BossAI
+var boss_display_name := ""
+var _damage_scale := 1.0
+var _cadence_scale := 1.0
+var _damage_taken := 1.0
+var _control_taken := 1.0
+var _hazard_taken := 1.0
 
 var arena: Node = null
 var is_dead: bool = false
 
 var _shoot_timer: float = 1.2
 var _contact_timer: float = 0.0
-var _boss_lunge_timer: float = 4.0
 var _external_velocity: Vector3 = Vector3.ZERO
 var _body_mesh: MeshInstance3D
 var _body_mat: StandardMaterial3D
 
 
-func configure(kind: String, strength_pct: int, _affixes: Array, arena_node: Node) -> void:
+func configure(kind: String, strength_pct: int, affixes: Array, arena_node: Node, boss_id: String = "") -> void:
 	archetype = kind
 	is_boss = kind == "boss"
 	arena = arena_node
@@ -48,13 +57,41 @@ func configure(kind: String, strength_pct: int, _affixes: Array, arena_node: Nod
 			hit_radius = 0.85
 			pull_resistance_scale = 0.75
 			knockback_resistance_scale = 0.65
+		"interceptor":
+			max_hp = 28.0 * scale_mult
+			move_speed = 7.0
+			hit_radius = 0.48
+		"warden":
+			max_hp = 78.0 * scale_mult
+			move_speed = 3.0
+			hit_radius = 0.80
+			pull_resistance_scale = 0.70
+			knockback_resistance_scale = 0.70
+		"artillery":
+			max_hp = 53.0 * scale_mult
+			move_speed = 2.7
+			hit_radius = 0.68
 		"boss":
-			max_hp = 420.0 * scale_mult
-			move_speed = 3.6
+			boss_ai = BossAI.new(boss_id)
+			boss_display_name = boss_ai.profile["name"]
+			max_hp = float(boss_ai.profile["hp"]) * scale_mult
+			move_speed = float(boss_ai.profile["speed"])
 			hit_radius = 1.25
-			pull_resistance_scale = 0.22
-			knockback_resistance_scale = 0.15
-			flare_damage_scale = 0.30
+
+	var effect := Encounters.affix_modifiers(affixes)
+	max_hp *= float(effect["health"])
+	move_speed *= float(effect["movement"])
+	_damage_scale = (1.0 + maxf(strength_pct - 100, 0) / 250.0) * float(effect["damage"])
+	_cadence_scale = float(effect["cadence"])
+	_damage_taken = float(effect["damage_taken"])
+	_control_taken = float(effect["control_taken"])
+	_hazard_taken = float(effect["hazard_taken"])
+	if is_boss:
+		_update_boss_resistance()
+	else:
+		pull_resistance_scale *= _control_taken
+		knockback_resistance_scale *= _control_taken
+		flare_damage_scale = _hazard_taken
 	hp = max_hp
 	is_dead = false
 	_build_visuals()
@@ -117,25 +154,11 @@ func _physics_process(delta: float) -> void:
 	var dist := to_player.length()
 	var dir := to_player.normalized() if dist > 0.05 else Vector3.FORWARD
 
-	var desired_vel := Vector3.ZERO
-	if archetype == "rusher":
-		desired_vel = dir * move_speed * speed_mult
-	elif archetype == "sentinel":
-		if dist > 8.0:
-			desired_vel = dir * move_speed * speed_mult
-		elif dist < 5.0:
-			desired_vel = -dir * move_speed * 0.7 * speed_mult
-	elif archetype == "elite":
-		if dist > 6.5:
-			desired_vel = dir * move_speed * speed_mult
-	else:
-		desired_vel = dir * move_speed * speed_mult
-		_boss_lunge_timer -= delta * speed_mult
-		if hp <= max_hp * 0.5 and _boss_lunge_timer <= 0.0:
-			_boss_lunge_timer = 3.8
-			_external_velocity += dir * 12.0
-
-	velocity = desired_vel + _external_velocity
+	if is_boss:
+		speed_mult = lerpf(1.0, speed_mult, boss_ai.control_scale("slow"))
+		_tick_boss(delta * speed_mult * _cadence_scale, dir)
+	var steering := _movement(dir, dist)
+	velocity = steering * move_speed * speed_mult + _external_velocity
 	_external_velocity = _external_velocity.lerp(Vector3.ZERO, clampf(delta * 6.0, 0.0, 1.0))
 	move_and_slide()
 	global_position.x = clampf(global_position.x, -arena_half, arena_half)
@@ -147,29 +170,81 @@ func _physics_process(delta: float) -> void:
 	if dist <= hit_radius + 0.55 and _contact_timer <= 0.0:
 		_contact_timer = 0.65
 		if player.has_method("take_damage"):
-			player.take_damage(12.0 if not is_boss else 18.0, false)
+			player.take_damage((18.0 if is_boss else 12.0) * _damage_scale, false)
 
-	if archetype in ["sentinel", "elite", "boss"]:
-		_shoot_timer -= delta * speed_mult
+	if archetype in ["sentinel", "elite", "warden", "artillery"]:
+		_shoot_timer -= delta * speed_mult * _cadence_scale
 		if _shoot_timer <= 0.0:
 			_fire_pattern(dir)
 
 
+func _movement(dir: Vector3, distance: float) -> Vector3:
+	if is_boss:
+		return boss_ai.movement(dir, distance)
+	match archetype:
+		"sentinel":
+			if distance > 8.0:
+				return dir
+			if distance < 5.0:
+				return -dir * 0.7
+		"artillery":
+			if distance > 10.5:
+				return dir
+			if distance < 7.0:
+				return -dir
+		"elite", "warden":
+			if distance > 6.5:
+				return dir
+		_:
+			return dir
+	return Vector3.ZERO
+
+
 func _fire_pattern(dir: Vector3) -> void:
-	if archetype == "sentinel":
-		_shoot_timer = 1.65
-		_spawn_orb(dir, 10.0)
-	elif archetype == "elite":
-		_shoot_timer = 1.45
-		for angle in [-0.24, 0.0, 0.24]:
-			_spawn_orb(dir.rotated(Vector3.UP, angle), 12.0)
-	else:
-		var phase2 := hp <= max_hp * 0.5
-		_shoot_timer = 1.15 if phase2 else 1.55
-		var count := 8 if phase2 else 6
-		for i in count:
-			var angle := (TAU / float(count)) * float(i)
-			_spawn_orb(dir.rotated(Vector3.UP, angle), 14.0)
+	match archetype:
+		"sentinel":
+			_shoot_timer = 1.65
+			_spawn_orb(dir, 10.0)
+		"elite":
+			_shoot_timer = 1.45
+			_fire_arc(dir, 3, 27.5, 12.0)
+		"warden":
+			_shoot_timer = 2.3
+			_fire_arc(dir, 3, 44.0, 9.0)
+		"artillery":
+			_shoot_timer = 2.4
+			_fire_arc(dir, 4, 56.0, 9.0)
+
+
+func _tick_boss(delta: float, direction: Vector3) -> void:
+	match boss_ai.tick(delta, direction):
+		BossAI.Event.TELEGRAPH:
+			if _body_mat != null:
+				_body_mat.emission_enabled = true
+				_body_mat.emission = Color(0.92, 0.22, 0.06)
+			boss_attack_telegraphed.emit(boss_ai.pattern, boss_ai.aim, boss_ai.windup_seconds)
+		BossAI.Event.FIRE:
+			if _body_mat != null:
+				_body_mat.emission_enabled = false
+			var attack: Dictionary = BossAI.ATTACKS[boss_ai.pattern]
+			var aim := boss_ai.aim.rotated(Vector3.UP, deg_to_rad(float(attack.get("offset", 0.0))))
+			_external_velocity += boss_ai.aim * float(attack.get("impulse", 0.0))
+			_fire_arc(aim, attack["orbs"], attack["arc"], attack["damage"])
+
+
+func _fire_arc(dir: Vector3, count: int, arc_degrees: float, damage: float) -> void:
+	var ring := is_equal_approx(arc_degrees, 360.0)
+	var divisor := float(count if ring else maxi(1, count - 1))
+	var arc := deg_to_rad(arc_degrees)
+	var start := 0.0 if ring else -arc * 0.5
+	for index in count:
+		_spawn_orb(dir.rotated(Vector3.UP, start + arc * index / divisor), damage)
+
+
+func _update_boss_resistance() -> void:
+	pull_resistance_scale = boss_ai.control_scale("pull") * _control_taken
+	knockback_resistance_scale = boss_ai.control_scale("knockback") * _control_taken
+	flare_damage_scale = boss_ai.control_scale("hazard") * _hazard_taken
 
 
 func _spawn_orb(dir: Vector3, dmg: float) -> void:
@@ -183,7 +258,7 @@ func _spawn_orb(dir: Vector3, dmg: float) -> void:
 	orb.setup({
 		"mode": "enemy_orb",
 		"direction": dir,
-		"damage": dmg,
+		"damage": dmg * _damage_scale,
 		"arena": arena,
 	})
 
@@ -201,8 +276,11 @@ func apply_knockback(impulse: Vector3) -> void:
 func take_damage(amount: float, impulse: Vector3 = Vector3.ZERO, by_hazard: bool = false) -> void:
 	if is_dead:
 		return
-	var dmg := amount * (flare_damage_scale if by_hazard else 1.0)
+	var dmg := amount * _damage_taken * (flare_damage_scale if by_hazard else 1.0)
 	hp = maxf(hp - dmg, 0.0)
+	if is_boss:
+		boss_ai.update_health(hp / max_hp)
+		_update_boss_resistance()
 	if impulse.length() > 0.01:
 		apply_knockback(impulse)
 	if hp <= 0.0:

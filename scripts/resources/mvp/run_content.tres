@@ -1,4 +1,4 @@
-[gd_resource type="Resource" load_steps=20 format=3]
+[gd_resource type="Resource" load_steps=45 format=3]
 
 [ext_resource type="Script" path="res://scripts/resources/run_content.gd" id="1_content"]
 [ext_resource type="Script" path="res://scripts/resources/weapon_definition.gd" id="2_weapon"]
@@ -7,7 +7,7 @@
 [ext_resource type="Script" path="res://scripts/resources/map_quality.gd" id="5_map"]
 [ext_resource type="Script" path="res://scripts/resources/npc_quest.gd" id="6_quest"]
 
-[sub_resource type="Resource" id="Pulse"]
+[sub_resource type="Resource" id="Weapon0"]
 script = ExtResource("2_weapon")
 id = "pulse_assault"
 display_name = "脉冲突击"
@@ -16,8 +16,46 @@ damage = 12.0
 shots_per_second = 7.5
 magazine_size = 24
 reload_seconds = 1.25
+mode_parameters = {"projectile_speed": 33}
+milestone_bonuses = Array[Dictionary]([{"fire_rate_bonus": 0.12}, {"critical_chain": 0.15}, {"magazine_bonus": 4}, {"critical_chain": 0.2}])
 
-[sub_resource type="Resource" id="Gravity"]
+[sub_resource type="Resource" id="Weapon1"]
+script = ExtResource("2_weapon")
+id = "light_sniper"
+display_name = "光粒狙击"
+fire_mode = "charged_piercing"
+damage = 85.0
+shots_per_second = 1.15
+magazine_size = 4
+reload_seconds = 1.4
+mode_parameters = {"charge_seconds": 0.48, "pierce_count": 3, "projectile_speed": 47}
+milestone_bonuses = Array[Dictionary]([{"pierce_bonus": 1}, {"charge_speed_bonus": 0.12}, {"crit_chance_bonus": 0.08}, {"pierce_bonus": 2}])
+
+[sub_resource type="Resource" id="Weapon2"]
+script = ExtResource("2_weapon")
+id = "sophon_scatter"
+display_name = "智子散射"
+fire_mode = "scatter"
+damage = 11.0
+shots_per_second = 1.8
+magazine_size = 7
+reload_seconds = 1.2
+mode_parameters = {"pellet_count": 7, "spread_degrees": 38, "range": 8, "knockback": 4.5}
+milestone_bonuses = Array[Dictionary]([{"pellet_bonus": 1}, {"knockback_bonus": 0.2}, {"spread_reduction": 0.12}, {"pellet_bonus": 2}])
+
+[sub_resource type="Resource" id="Weapon3"]
+script = ExtResource("2_weapon")
+id = "curvature_laser"
+display_name = "曲率激光"
+fire_mode = "beam"
+damage = 5.4
+shots_per_second = 13.0
+magazine_size = 36
+reload_seconds = 1.45
+mode_parameters = {"range": 15, "heat_ramp_seconds": 1.3, "max_heat_damage_bonus": 0.75}
+milestone_bonuses = Array[Dictionary]([{"beam_range_bonus": 2}, {"heat_ramp_speed_bonus": 0.18}, {"heat_damage_bonus": 0.2}, {"heat_damage_bonus": 0.3}])
+
+[sub_resource type="Resource" id="Weapon4"]
 script = ExtResource("2_weapon")
 id = "gravity_collapse"
 display_name = "引力坍缩"
@@ -27,6 +65,44 @@ shots_per_second = 1.1
 magazine_size = 4
 reload_seconds = 1.65
 pull_radius = 4.0
+mode_parameters = {"projectile_speed": 13}
+milestone_bonuses = Array[Dictionary]([{"pull_radius_bonus": 0.5}, {"singularity_echo": 0.15}, {"pull_radius_bonus": 0.75}, {"singularity_echo": 0.2}])
+
+[sub_resource type="Resource" id="Weapon5"]
+script = ExtResource("2_weapon")
+id = "droplet_resonance"
+display_name = "水滴共振"
+fire_mode = "ricochet"
+damage = 23.0
+shots_per_second = 3.0
+magazine_size = 9
+reload_seconds = 1.45
+mode_parameters = {"bounce_count": 3, "bounce_radius": 5, "bounce_damage_retention": 0.75}
+milestone_bonuses = Array[Dictionary]([{"bounce_bonus": 1}, {"bounce_radius_bonus": 0.9}, {"bounce_retention_bonus": 0.1}, {"bounce_bonus": 2}])
+
+[sub_resource type="Resource" id="Weapon6"]
+script = ExtResource("2_weapon")
+id = "floating_sentry"
+display_name = "浮游哨兵"
+fire_mode = "drone_mark"
+damage = 13.0
+shots_per_second = 3.7
+magazine_size = 14
+reload_seconds = 1.3
+mode_parameters = {"max_drones": 2, "drone_rate": 2.35, "mark_seconds": 4, "drone_damage_ratio": 0.55}
+milestone_bonuses = Array[Dictionary]([{"drone_bonus": 1}, {"mark_seconds_bonus": 1}, {"drone_rate_bonus": 0.2}, {"drone_bonus": 1}])
+
+[sub_resource type="Resource" id="Weapon7"]
+script = ExtResource("2_weapon")
+id = "dimensional_blockade"
+display_name = "二向封锁"
+fire_mode = "shockwave_trap"
+damage = 34.0
+shots_per_second = 1.6
+magazine_size = 6
+reload_seconds = 1.65
+mode_parameters = {"wave_width": 3, "range": 9, "trap_seconds": 3, "trap_radius": 2.1, "slow_ratio": 0.3}
+milestone_bonuses = Array[Dictionary]([{"wave_width_bonus": 0.7}, {"trap_radius_bonus": 0.5}, {"trap_seconds_bonus": 1}, {"trap_slow_bonus": 0.22}])
 
 [sub_resource type="Resource" id="WeaponQuality"]
 script = ExtResource("3_quality")
@@ -62,6 +138,51 @@ max_copies = 0
 
 [sub_resource type="Resource" id="Card3"]
 script = ExtResource("4_card")
+id = "civilization_fire"
+display_name = "文明火种"
+weapon_id = ""
+effect_id = "damage_bonus"
+magnitude = 0.12
+max_copies = 2
+
+[sub_resource type="Resource" id="Card4"]
+script = ExtResource("4_card")
+id = "stellar_reflex"
+display_name = "恒星反射"
+weapon_id = ""
+effect_id = "crit_chance_bonus"
+magnitude = 0.09
+max_copies = 2
+
+[sub_resource type="Resource" id="Card5"]
+script = ExtResource("4_card")
+id = "emergency_supply"
+display_name = "应急补给"
+weapon_id = ""
+effect_id = "max_health_bonus"
+magnitude = 16.0
+max_copies = 2
+
+[sub_resource type="Resource" id="Card6"]
+script = ExtResource("4_card")
+id = "space_armor"
+display_name = "星舰装甲"
+weapon_id = ""
+effect_id = "max_shield_bonus"
+magnitude = 14.0
+max_copies = 2
+
+[sub_resource type="Resource" id="Card7"]
+script = ExtResource("4_card")
+id = "horizon_walk"
+display_name = "视界踏步"
+weapon_id = ""
+effect_id = "move_speed_bonus"
+magnitude = 0.07
+max_copies = 2
+
+[sub_resource type="Resource" id="Card8"]
+script = ExtResource("4_card")
 id = "pulse_chain"
 display_name = "脉冲连锁"
 weapon_id = "pulse_assault"
@@ -69,13 +190,139 @@ effect_id = "critical_chain"
 magnitude = 0.25
 max_copies = 1
 
-[sub_resource type="Resource" id="Card4"]
+[sub_resource type="Resource" id="Card9"]
+script = ExtResource("4_card")
+id = "pulse_overclock"
+display_name = "脉冲超频"
+weapon_id = "pulse_assault"
+effect_id = "fire_rate_bonus"
+magnitude = 0.18
+max_copies = 1
+
+[sub_resource type="Resource" id="Card10"]
+script = ExtResource("4_card")
+id = "sniper_phase"
+display_name = "光粒贯穿"
+weapon_id = "light_sniper"
+effect_id = "pierce_bonus"
+magnitude = 2.0
+max_copies = 1
+
+[sub_resource type="Resource" id="Card11"]
+script = ExtResource("4_card")
+id = "sniper_focus"
+display_name = "静默蓄势"
+weapon_id = "light_sniper"
+effect_id = "charge_speed_bonus"
+magnitude = 0.22
+max_copies = 1
+
+[sub_resource type="Resource" id="Card12"]
+script = ExtResource("4_card")
+id = "sophon_fan"
+display_name = "智子展开"
+weapon_id = "sophon_scatter"
+effect_id = "pellet_bonus"
+magnitude = 2.0
+max_copies = 1
+
+[sub_resource type="Resource" id="Card13"]
+script = ExtResource("4_card")
+id = "sophon_pressure"
+display_name = "观察者斥力"
+weapon_id = "sophon_scatter"
+effect_id = "knockback_bonus"
+magnitude = 0.35
+max_copies = 1
+
+[sub_resource type="Resource" id="Card14"]
+script = ExtResource("4_card")
+id = "curvature_lens"
+display_name = "曲率透镜"
+weapon_id = "curvature_laser"
+effect_id = "beam_range_bonus"
+magnitude = 3.0
+max_copies = 1
+
+[sub_resource type="Resource" id="Card15"]
+script = ExtResource("4_card")
+id = "curvature_heat"
+display_name = "光路过载"
+weapon_id = "curvature_laser"
+effect_id = "heat_damage_bonus"
+magnitude = 0.35
+max_copies = 1
+
+[sub_resource type="Resource" id="Card16"]
 script = ExtResource("4_card")
 id = "gravity_echo"
 display_name = "引力回响"
 weapon_id = "gravity_collapse"
 effect_id = "singularity_echo"
 magnitude = 0.35
+max_copies = 1
+
+[sub_resource type="Resource" id="Card17"]
+script = ExtResource("4_card")
+id = "gravity_horizon"
+display_name = "事件视界"
+weapon_id = "gravity_collapse"
+effect_id = "pull_radius_bonus"
+magnitude = 1.2
+max_copies = 1
+
+[sub_resource type="Resource" id="Card18"]
+script = ExtResource("4_card")
+id = "droplet_reflect"
+display_name = "镜面折返"
+weapon_id = "droplet_resonance"
+effect_id = "bounce_bonus"
+magnitude = 2.0
+max_copies = 1
+
+[sub_resource type="Resource" id="Card19"]
+script = ExtResource("4_card")
+id = "droplet_sync"
+display_name = "强相互作用共振"
+weapon_id = "droplet_resonance"
+effect_id = "bounce_retention_bonus"
+magnitude = 0.15
+max_copies = 1
+
+[sub_resource type="Resource" id="Card20"]
+script = ExtResource("4_card")
+id = "sentry_network"
+display_name = "星际阵列"
+weapon_id = "floating_sentry"
+effect_id = "drone_bonus"
+magnitude = 1.0
+max_copies = 1
+
+[sub_resource type="Resource" id="Card21"]
+script = ExtResource("4_card")
+id = "sentry_focus"
+display_name = "自动集火"
+weapon_id = "floating_sentry"
+effect_id = "drone_rate_bonus"
+magnitude = 0.3
+max_copies = 1
+
+[sub_resource type="Resource" id="Card22"]
+script = ExtResource("4_card")
+id = "blockade_fold"
+display_name = "平面折叠"
+weapon_id = "dimensional_blockade"
+effect_id = "wave_width_bonus"
+magnitude = 1.2
+max_copies = 1
+
+[sub_resource type="Resource" id="Card23"]
+script = ExtResource("4_card")
+id = "blockade_lock"
+display_name = "维度锁定"
+weapon_id = "dimensional_blockade"
+effect_id = "trap_seconds_bonus"
+magnitude = 1.5
 max_copies = 1
 
 [sub_resource type="Resource" id="Tier0"]
@@ -86,6 +333,7 @@ reward_percent = 100
 simultaneous_hazards = 1
 elite_affix_count = 0
 affix_pool = PackedStringArray("solar_flare")
+enemy_affix_weights = {}
 
 [sub_resource type="Resource" id="Tier1"]
 script = ExtResource("5_map")
@@ -95,6 +343,7 @@ reward_percent = 120
 simultaneous_hazards = 1
 elite_affix_count = 1
 affix_pool = PackedStringArray("solar_flare", "gravity_wave")
+enemy_affix_weights = {"reinforced": 50, "accelerated": 50}
 
 [sub_resource type="Resource" id="Tier2"]
 script = ExtResource("5_map")
@@ -104,6 +353,7 @@ reward_percent = 150
 simultaneous_hazards = 2
 elite_affix_count = 2
 affix_pool = PackedStringArray("solar_flare", "gravity_wave", "dark_domain")
+enemy_affix_weights = {"reinforced": 30, "accelerated": 25, "overcharged": 30, "phase_guard": 15}
 
 [sub_resource type="Resource" id="Tier3"]
 script = ExtResource("5_map")
@@ -113,6 +363,7 @@ reward_percent = 190
 simultaneous_hazards = 2
 elite_affix_count = 3
 affix_pool = PackedStringArray("solar_flare", "gravity_wave", "dark_domain", "unstable_orbit")
+enemy_affix_weights = {"reinforced": 15, "accelerated": 15, "overcharged": 25, "phase_guard": 20, "void_tempered": 25}
 
 [sub_resource type="Resource" id="Engineer"]
 script = ExtResource("6_quest")
@@ -125,8 +376,8 @@ grants_gold_card = true
 
 [resource]
 script = ExtResource("1_content")
-weapons = Array[ExtResource("2_weapon")]([SubResource("Pulse"), SubResource("Gravity")])
+weapons = Array[ExtResource("2_weapon")]([SubResource("Weapon0"), SubResource("Weapon1"), SubResource("Weapon2"), SubResource("Weapon3"), SubResource("Weapon4"), SubResource("Weapon5"), SubResource("Weapon6"), SubResource("Weapon7")])
 weapon_quality = SubResource("WeaponQuality")
-gold_cards = Array[ExtResource("4_card")]([SubResource("Card0"), SubResource("Card1"), SubResource("Card2"), SubResource("Card3"), SubResource("Card4")])
+gold_cards = Array[ExtResource("4_card")]([SubResource("Card0"), SubResource("Card1"), SubResource("Card2"), SubResource("Card3"), SubResource("Card4"), SubResource("Card5"), SubResource("Card6"), SubResource("Card7"), SubResource("Card8"), SubResource("Card9"), SubResource("Card10"), SubResource("Card11"), SubResource("Card12"), SubResource("Card13"), SubResource("Card14"), SubResource("Card15"), SubResource("Card16"), SubResource("Card17"), SubResource("Card18"), SubResource("Card19"), SubResource("Card20"), SubResource("Card21"), SubResource("Card22"), SubResource("Card23")])
 map_qualities = Array[ExtResource("5_map")]([SubResource("Tier0"), SubResource("Tier1"), SubResource("Tier2"), SubResource("Tier3")])
 npc_quests = Array[ExtResource("6_quest")]([SubResource("Engineer")])

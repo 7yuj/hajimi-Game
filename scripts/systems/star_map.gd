@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Content = preload("res://scripts/resources/run_content.gd")
+const Encounters = preload("res://scripts/combat/encounter_catalog.gd")
 
 enum Tier { WHITE, GREEN, GOLD, RED }
 
@@ -97,6 +98,8 @@ static func generate(content: Content, seed_value: int, chapter: int, tier: int)
 		"chapter": chapter,
 		"tier": tier,
 		"tier_name": profile.display_name,
+		"region_name": Encounters.region_name(chapter),
+		"enemy_affixes": _roll_enemy_affixes(profile.enemy_affix_weights, profile.elite_affix_count, hash([seed_value, chapter, tier, "enemy"])),
 		"reward_percent": profile.reward_percent,
 		"enemy_strength_percent": profile.enemy_strength_percent,
 		"simultaneous_hazards": profile.simultaneous_hazards,
@@ -107,6 +110,27 @@ static func generate(content: Content, seed_value: int, chapter: int, tier: int)
 	if not validate(map).is_empty():
 		return {}
 	return map
+
+
+static func _roll_enemy_affixes(weights: Dictionary, limit: int, seed_value: int) -> Array[String]:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var pool := weights.keys()
+	pool.sort()
+	var selected: Array[String] = []
+	for _pick in mini(limit, pool.size()):
+		var total := 0
+		for id in pool:
+			total += maxi(int(weights[id]), 0)
+		if total == 0:
+			break
+		var roll := rng.randi_range(1, total)
+		for index in pool.size():
+			roll -= maxi(int(weights[pool[index]]), 0)
+			if roll <= 0:
+				selected.append(String(pool.pop_at(index)))
+				break
+	return selected
 
 
 static func is_effective(kind: String) -> bool:

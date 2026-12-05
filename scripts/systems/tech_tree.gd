@@ -13,24 +13,73 @@ const CHARACTER_MECHANISMS := [
 	"adaptive_armor", "survival_instinct",
 ]
 
-const NODE_STAT_CYCLE := [
-	["max_health", 2.0],
-	["damage_percent", 1.0],
-	["move_speed_percent", 0.5],
-	["crit_chance_percent", 0.5],
-	["max_shield", 2.0],
-]
+enum Stat { HEALTH, DAMAGE, MOVE, CRIT, SHIELD }
+
+const STAT_KEYS := ["max_health", "damage_percent", "move_speed_percent", "crit_chance_percent", "max_shield"]
+const NODE_COSTS := [1, 2, 3, 4]
+
+# Each row is one five-node band. Node IDs are the existing branch and position.
+const NODE_VALUES := {
+	"pulse_assault": [
+		[Stat.HEALTH, 2.0], [Stat.DAMAGE, 1.0], [Stat.MOVE, 0.5], [Stat.CRIT, 0.5], [Stat.SHIELD, 2.0],
+		[Stat.DAMAGE, 1.2], [Stat.SHIELD, 2.0], [Stat.HEALTH, 3.0], [Stat.CRIT, 0.7], [Stat.MOVE, 0.6],
+		[Stat.DAMAGE, 1.4], [Stat.CRIT, 0.8], [Stat.SHIELD, 2.5], [Stat.HEALTH, 3.0], [Stat.MOVE, 0.7],
+		[Stat.DAMAGE, 1.6], [Stat.CRIT, 1.0], [Stat.SHIELD, 3.0], [Stat.HEALTH, 4.0], [Stat.MOVE, 0.8],
+	],
+	"light_sniper": [
+		[Stat.CRIT, 0.7], [Stat.DAMAGE, 1.0], [Stat.HEALTH, 2.0], [Stat.MOVE, 0.4], [Stat.SHIELD, 2.0],
+		[Stat.CRIT, 0.9], [Stat.DAMAGE, 1.2], [Stat.SHIELD, 2.0], [Stat.HEALTH, 2.5], [Stat.MOVE, 0.5],
+		[Stat.CRIT, 1.1], [Stat.DAMAGE, 1.4], [Stat.MOVE, 0.6], [Stat.HEALTH, 3.0], [Stat.SHIELD, 2.5],
+		[Stat.CRIT, 1.3], [Stat.DAMAGE, 1.6], [Stat.SHIELD, 3.0], [Stat.HEALTH, 3.5], [Stat.MOVE, 0.6],
+	],
+	"sophon_scatter": [
+		[Stat.HEALTH, 2.5], [Stat.MOVE, 0.7], [Stat.SHIELD, 2.0], [Stat.DAMAGE, 0.9], [Stat.CRIT, 0.4],
+		[Stat.HEALTH, 3.0], [Stat.MOVE, 0.9], [Stat.SHIELD, 2.5], [Stat.DAMAGE, 1.1], [Stat.CRIT, 0.5],
+		[Stat.HEALTH, 3.5], [Stat.MOVE, 1.0], [Stat.SHIELD, 3.0], [Stat.DAMAGE, 1.3], [Stat.CRIT, 0.6],
+		[Stat.HEALTH, 4.0], [Stat.MOVE, 1.1], [Stat.SHIELD, 3.5], [Stat.DAMAGE, 1.5], [Stat.CRIT, 0.7],
+	],
+	"curvature_laser": [
+		[Stat.DAMAGE, 1.1], [Stat.SHIELD, 2.5], [Stat.CRIT, 0.5], [Stat.HEALTH, 2.0], [Stat.MOVE, 0.4],
+		[Stat.DAMAGE, 1.3], [Stat.SHIELD, 3.0], [Stat.HEALTH, 2.5], [Stat.CRIT, 0.6], [Stat.MOVE, 0.5],
+		[Stat.DAMAGE, 1.5], [Stat.SHIELD, 3.5], [Stat.HEALTH, 3.0], [Stat.CRIT, 0.7], [Stat.MOVE, 0.6],
+		[Stat.DAMAGE, 1.7], [Stat.SHIELD, 4.0], [Stat.HEALTH, 3.5], [Stat.CRIT, 0.8], [Stat.MOVE, 0.7],
+	],
+	"gravity_collapse": [
+		[Stat.SHIELD, 2.5], [Stat.HEALTH, 2.5], [Stat.DAMAGE, 0.9], [Stat.CRIT, 0.4], [Stat.MOVE, 0.4],
+		[Stat.SHIELD, 3.0], [Stat.HEALTH, 3.0], [Stat.DAMAGE, 1.1], [Stat.MOVE, 0.5], [Stat.CRIT, 0.5],
+		[Stat.SHIELD, 3.5], [Stat.HEALTH, 3.5], [Stat.DAMAGE, 1.3], [Stat.MOVE, 0.6], [Stat.CRIT, 0.6],
+		[Stat.SHIELD, 4.0], [Stat.HEALTH, 4.0], [Stat.DAMAGE, 1.5], [Stat.MOVE, 0.7], [Stat.CRIT, 0.7],
+	],
+	"droplet_resonance": [
+		[Stat.MOVE, 0.7], [Stat.CRIT, 0.6], [Stat.DAMAGE, 0.9], [Stat.HEALTH, 2.0], [Stat.SHIELD, 2.0],
+		[Stat.MOVE, 0.8], [Stat.DAMAGE, 1.1], [Stat.CRIT, 0.7], [Stat.HEALTH, 2.5], [Stat.SHIELD, 2.5],
+		[Stat.MOVE, 0.9], [Stat.CRIT, 0.8], [Stat.DAMAGE, 1.3], [Stat.SHIELD, 3.0], [Stat.HEALTH, 3.0],
+		[Stat.MOVE, 1.0], [Stat.CRIT, 0.9], [Stat.DAMAGE, 1.5], [Stat.SHIELD, 3.5], [Stat.HEALTH, 3.5],
+	],
+	"floating_sentry": [
+		[Stat.SHIELD, 2.5], [Stat.DAMAGE, 1.0], [Stat.HEALTH, 2.0], [Stat.CRIT, 0.4], [Stat.MOVE, 0.5],
+		[Stat.SHIELD, 3.0], [Stat.DAMAGE, 1.2], [Stat.HEALTH, 2.5], [Stat.CRIT, 0.5], [Stat.MOVE, 0.6],
+		[Stat.SHIELD, 3.5], [Stat.DAMAGE, 1.4], [Stat.HEALTH, 3.0], [Stat.CRIT, 0.6], [Stat.MOVE, 0.7],
+		[Stat.SHIELD, 4.0], [Stat.DAMAGE, 1.6], [Stat.HEALTH, 3.5], [Stat.CRIT, 0.7], [Stat.MOVE, 0.8],
+	],
+	"dimensional_blockade": [
+		[Stat.HEALTH, 3.0], [Stat.SHIELD, 2.5], [Stat.MOVE, 0.4], [Stat.DAMAGE, 0.8], [Stat.CRIT, 0.4],
+		[Stat.HEALTH, 3.5], [Stat.SHIELD, 3.0], [Stat.MOVE, 0.5], [Stat.DAMAGE, 1.0], [Stat.CRIT, 0.5],
+		[Stat.HEALTH, 4.0], [Stat.SHIELD, 3.5], [Stat.MOVE, 0.6], [Stat.DAMAGE, 1.2], [Stat.CRIT, 0.6],
+		[Stat.HEALTH, 4.5], [Stat.SHIELD, 4.0], [Stat.MOVE, 0.7], [Stat.DAMAGE, 1.4], [Stat.CRIT, 0.7],
+	],
+}
 
 
 static func node_definition(branch_id: String, node_number: int) -> Dictionary:
 	if branch_id not in BRANCHES or node_number < 1 or node_number > NODES_PER_BRANCH:
 		return {}
 	var index := node_number - 1
-	var stat: Array = NODE_STAT_CYCLE[index % NODE_STAT_CYCLE.size()]
+	var stat: Array = NODE_VALUES[branch_id][index]
 	return {
 		"id": "%s:%d" % [branch_id, node_number],
-		"cost": 1 + floori(index / 5.0),
-		"stat": stat[0],
+		"cost": NODE_COSTS[floori(index / 5.0)],
+		"stat": STAT_KEYS[stat[0]],
 		"amount": stat[1],
 	}
 

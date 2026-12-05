@@ -6,6 +6,7 @@ signal player_defeated
 signal quest_material_picked(quest_id: String, node_id: String)
 signal exit_requested
 
+const Encounters = preload("res://scripts/combat/encounter_catalog.gd")
 const PlayerScene := preload("res://scenes/player/player_3d.tscn")
 const EnemyScene := preload("res://scenes/npcs/enemy_3d.tscn")
 const SolarFlareScript := preload("res://scripts/combat/hazard_solar_flare.gd")
@@ -29,7 +30,7 @@ var _enemies: Array[Node3D] = []
 var _enemy_projectiles: Array[Node3D] = []
 var _dark_domains: Array[Node3D] = []
 var _wave_index: int = 0
-var _total_waves: int = 2
+var _waves: Array = []
 var _combat_finished: bool = false
 var _flare_timer: float = 2.8
 var _wave_timer: float = 5.0
@@ -64,8 +65,11 @@ func setup_stage(p_node_id: String, p_kind: String, p_map: Dictionary, p_mods: D
 	if is_revisit:
 		_combat_finished = true
 	else:
-		_total_waves = 1 if node_kind == "boss" else 2
+		_waves = Encounters.waves(int(map_data.get("chapter", 1)), node_id)
 		_wave_index = 0
+		if _waves.is_empty():
+			push_error("No combat waves for chapter %s, node %s." % [map_data.get("chapter", 1), node_id])
+			return
 		_spawn_next_wave()
 
 
@@ -162,27 +166,28 @@ func _clamp_outside_safe_zone(center: Vector3, hazard_radius: float) -> Vector3:
 
 
 func _spawn_next_wave() -> void:
+	var wave: Array = _waves[_wave_index]
 	_wave_index += 1
-	var strength_pct: int = int(map_data.get("enemy_strength_percent", 100))
-	var affixes: Array = map_data.get("affixes", [])
-	if node_kind == "boss":
-		spawn_enemy("boss", Vector3(0.0, 0.0, -6.5), strength_pct, affixes)
-		spawn_enemy("sentinel", Vector3(-6.0, 0.0, -5.0), strength_pct, affixes)
-		spawn_enemy("sentinel", Vector3(6.0, 0.0, -5.0), strength_pct, affixes)
-		return
-	var positions := [Vector3(-7.0, 0.0, -6.0), Vector3(0.0, 0.0, -7.5), Vector3(7.0, 0.0, -6.0), Vector3(-4.5, 0.0, -3.5)]
-	for i in positions.size():
-		var kind := "sentinel" if i % 2 == 1 else "rusher"
-		if node_kind == "elite" and i == 1:
-			kind = "elite"
-		spawn_enemy(kind, positions[i], strength_pct, affixes)
+	var chapter := int(map_data.get("chapter", 1))
+	var strength_pct := int(map_data.get("enemy_strength_percent", 100))
+	var enemy_affixes: Array = map_data.get("enemy_affixes", [])
+	var positions := [
+		Vector3(0.0, 0.0, -7.0), Vector3(-6.0, 0.0, -5.0),
+		Vector3(6.0, 0.0, -5.0), Vector3(-4.5, 0.0, -2.5),
+		Vector3(4.5, 0.0, -2.5), Vector3(0.0, 0.0, -3.5),
+	]
+	for index in wave.size():
+		var kind: String = wave[index]
+		var affixes: Array = enemy_affixes if kind in ["elite", "boss"] else []
+		var boss_id := Encounters.boss_id(chapter) if kind == "boss" else ""
+		spawn_enemy(kind, positions[index], strength_pct, affixes, boss_id)
 
 
-func spawn_enemy(kind: String, pos: Vector3, strength_pct: int = 100, affixes: Array = []) -> Node3D:
+func spawn_enemy(kind: String, pos: Vector3, strength_pct: int = 100, affixes: Array = [], boss_id: String = "") -> Node3D:
 	var enemy := EnemyScene.instantiate()
 	add_child(enemy)
 	enemy.global_position = pos
-	enemy.configure(kind, strength_pct, affixes, self)
+	enemy.configure(kind, strength_pct, affixes, self, boss_id)
 	enemy.killed.connect(_on_enemy_killed)
 	_enemies.append(enemy)
 	return enemy
@@ -194,7 +199,7 @@ func _on_enemy_killed(enemy: Node3D, _by_hazard: bool) -> void:
 		player.on_enemy_killed()
 	add_trauma(0.18)
 	if not _combat_finished and get_living_enemies().is_empty():
-		if _wave_index < _total_waves:
+		if _wave_index < _waves.size():
 			_spawn_next_wave()
 		else:
 			_combat_finished = true

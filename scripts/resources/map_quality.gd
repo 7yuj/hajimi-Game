@@ -6,3 +6,4 @@ extends Resource
 @export_range(0, 4) var simultaneous_hazards: int
 @export_range(0, 4) var elite_affix_count: int
 @export var affix_pool: PackedStringArray
+@export var enemy_affix_weights: Dictionary
