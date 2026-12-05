@@ -1,6 +1,8 @@
 extends Control
 ## 事件驱动 HUD：安全区适配、血盾/弹药/冲刺显示、章节任务提示与镜头外威胁方向预警箭头。
 
+const GraphicsSettings := preload("res://scripts/systems/graphics_settings.gd")
+
 signal toggle_touch_requested
 signal back_to_map_requested
 signal puzzle_reset_requested
@@ -17,8 +19,14 @@ var _dash_label: Label
 var _run_label: Label
 var _puzzle_box: HBoxContainer
 var _puzzle_label: Label
+var _boss_box: VBoxContainer
+var _boss_label: Label
+var _boss_bar: ProgressBar
 var _back_btn: Button
 var _touch_btn: Button
+var _quality_btn: Button
+var _perf_label: Label
+var _perf_timer: float = 0.0
 
 var _active_stage: Node = null
 
@@ -104,6 +112,16 @@ func _build_ui() -> void:
 	_touch_btn.pressed.connect(func(): toggle_touch_requested.emit())
 	right_h.add_child(_touch_btn)
 
+	_quality_btn = Button.new()
+	_quality_btn.custom_minimum_size = Vector2(130, 44)
+	_quality_btn.text = "画质: 低(保预警)" if GraphicsSettings.low_quality else "画质: 高"
+	_quality_btn.pressed.connect(_on_toggle_quality)
+	right_h.add_child(_quality_btn)
+
+	_perf_label = Label.new()
+	_perf_label.text = "FPS -- | --ms | DC --"
+	right_h.add_child(_perf_label)
+
 	_back_btn = Button.new()
 	_back_btn.custom_minimum_size = Vector2(105, 44)
 	_back_btn.text = "返回星图"
@@ -130,6 +148,21 @@ func _build_ui() -> void:
 	skip_btn.text = "跳过解谜"
 	skip_btn.pressed.connect(func(): puzzle_skip_requested.emit())
 	_puzzle_box.add_child(skip_btn)
+
+	_boss_box = VBoxContainer.new()
+	_boss_box.visible = false
+	_boss_box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	root_v.add_child(_boss_box)
+
+	_boss_label = Label.new()
+	_boss_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_boss_label.text = "Boss"
+	_boss_box.add_child(_boss_label)
+
+	_boss_bar = ProgressBar.new()
+	_boss_bar.custom_minimum_size = Vector2(360, 14)
+	_boss_bar.show_percentage = false
+	_boss_box.add_child(_boss_bar)
 
 
 func _apply_safe_area() -> void:
@@ -158,6 +191,8 @@ func bind_stage(stage: Node, weapon_title: String, run_summary: String, is_puzzl
 	_run_label.text = run_summary
 	_puzzle_box.visible = is_puzzle
 	_back_btn.visible = false
+	if stage != null and stage.has_method("set_low_quality"):
+		stage.set_low_quality(GraphicsSettings.low_quality)
 	if stage != null and stage.get("player") != null:
 		var p: Node = stage.get("player")
 		if p.has_signal("health_changed") and not p.health_changed.is_connected(_on_health_changed):
@@ -210,9 +245,50 @@ func _on_ammo_changed(current: int, max_ammo: int, is_reloading: bool, reload_pr
 		_ammo_bar.value = float(current)
 
 
-func _process(_delta: float) -> void:
+func _on_toggle_quality() -> void:
+	GraphicsSettings.low_quality = not GraphicsSettings.low_quality
+	_quality_btn.text = "画质: 低(保预警)" if GraphicsSettings.low_quality else "画质: 高"
+	if _active_stage != null and is_instance_valid(_active_stage) and _active_stage.has_method("set_low_quality"):
+		_active_stage.set_low_quality(GraphicsSettings.low_quality)
+
+
+func _process(delta: float) -> void:
+	_perf_timer += delta
+	if _perf_timer >= 0.25 and _perf_label != null:
+		_perf_timer = 0.0
+		var fps: float = Engine.get_frames_per_second()
+		var ms: float = 1000.0 / maxf(fps, 1.0)
+		var dc: int = int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
+		_perf_label.text = "FPS %d | %.1fms | DC %d" % [int(fps), ms, dc]
 	if _active_stage != null and is_instance_valid(_active_stage) and _active_stage.has_method("get_living_enemies"):
+		_update_boss_bar()
 		queue_redraw()
+	elif _boss_box != null:
+		_boss_box.visible = false
+
+
+func _update_boss_bar() -> void:
+	if _boss_box == null:
+		return
+	var boss: Node3D = null
+	for enemy in _active_stage.get_living_enemies():
+		if is_instance_valid(enemy) and bool(enemy.get("is_boss")):
+			boss = enemy
+			break
+	if boss == null:
+		_boss_box.visible = false
+		return
+	_boss_box.visible = true
+	var bhp: float = float(boss.get("hp"))
+	var bmax: float = maxf(float(boss.get("max_hp")), 1.0)
+	var bname: String = String(boss.get("boss_display_name"))
+	if bname.is_empty():
+		bname = "守关 Boss"
+	var ai: Variant = boss.get("boss_ai")
+	var phase_txt: String = "II 阶段" if (ai != null and int(ai.get("phase")) >= 1) else "I 阶段"
+	_boss_label.text = "【%s · %s】 %d / %d" % [bname, phase_txt, ceili(bhp), ceili(bmax)]
+	_boss_bar.max_value = bmax
+	_boss_bar.value = bhp
 
 
 func _draw() -> void:

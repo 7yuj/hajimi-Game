@@ -84,6 +84,8 @@ func _erupt() -> void:
 
 	if arena == null:
 		return
+	if arena.has_method("play_sfx"):
+		arena.play_sfx("flare", -8.0)
 	if arena.has_method("get_living_enemies"):
 		var mob_dmg := 95.0 * (1.0 + env_damage_mult)
 		for enemy in arena.get_living_enemies():

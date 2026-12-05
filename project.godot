@@ -85,4 +85,6 @@ reload={
 [rendering]
 
 renderer/rendering_method="mobile"
+; Godot selects the first matching renderer override.
+renderer/rendering_method.android_compat="gl_compatibility"
 renderer/rendering_method.mobile="mobile"

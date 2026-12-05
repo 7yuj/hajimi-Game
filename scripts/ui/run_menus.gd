@@ -84,20 +84,24 @@ func show_prep_screen(choices: Array[Dictionary], meta: Dictionary, content: Res
 	w_label.text = "1. 选择初始武器："
 	_body.add_child(w_label)
 
-	var w_box := HBoxContainer.new()
-	_body.add_child(w_box)
+	var w_grid := GridContainer.new()
+	w_grid.name = "WeaponGrid"
+	w_grid.columns = 4
+	w_grid.add_theme_constant_override("h_separation", 8)
+	w_grid.add_theme_constant_override("v_separation", 8)
+	_body.add_child(w_grid)
 	var first_btn: Button = null
 	for w in content.weapons:
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(240, 46)
+		btn.custom_minimum_size = Vector2(192, 52)
 		var mark := " [已选]" if w.id == _selected_weapon else ""
-		btn.text = "%s%s (伤害%.0f / 弹匣%d)" % [w.display_name, mark, w.damage, w.magazine_size]
+		btn.text = "%s%s\n伤%.0f | 弹%d" % [w.display_name, mark, w.damage, w.magazine_size]
 		var wid: String = w.id
 		btn.pressed.connect(func():
 			_selected_weapon = wid
 			show_prep_screen(choices, meta, content, _seed_value, note)
 		)
-		w_box.add_child(btn)
+		w_grid.add_child(btn)
 		if first_btn == null:
 			first_btn = btn
 
@@ -164,14 +168,23 @@ func show_star_map(run_state: Dictionary, weapon_label: String, weapon_display_n
 	var clears: int = int(run_state.get("effective_clears", 0))
 	var pts: int = int(run_state.get("earned_tech_points", 0))
 	var w_name := weapon_display_name if not weapon_display_name.is_empty() else String(run_state.get("weapon_id", "pulse_assault"))
-	_title.text = "星图第 %d 章（%s品）| 武器：%s [%s] | 有效清关：%d | 已挣科技点：%d" % [
+	var region_name: String = String(map.get("region_name", ""))
+	var env_affixes: Array = map.get("affixes", [])
+	var enemy_affixes: Array = map.get("enemy_affixes", [])
+	_title.text = "星图第 %d 章 %s（%s品）| 武器：%s [%s] | 清关：%d | 科技点：%d" % [
 		int(map.get("chapter", 1)),
+		region_name,
 		String(map.get("tier_name", "白")),
 		w_name,
 		weapon_label,
 		clears,
 		pts,
 	]
+	if not env_affixes.is_empty() or not enemy_affixes.is_empty():
+		var affix_lbl := Label.new()
+		affix_lbl.text = "环境机关：%s | 精英/Boss词缀：%s" % [_format_affixes(env_affixes), _format_affixes(enemy_affixes)]
+		affix_lbl.modulate = Color(0.86, 0.88, 0.98)
+		_body.add_child(affix_lbl)
 
 	var quest_states: Dictionary = run_state.get("quest_states", {})
 	var quests: Dictionary = map.get("quests", {})
@@ -321,7 +334,8 @@ func show_gold_card_choices(choices: Array, content: Resource, note: String = ""
 		var display := cid
 		for card in content.gold_cards:
 			if card.id == cid:
-				display = "%s (%s)" % [card.display_name, card.effect_id]
+				var tag := "[通用]" if card.weapon_id.is_empty() else "[%s]" % _weapon_name(content, card.weapon_id)
+				display = "%s %s (%s)" % [tag, card.display_name, _format_card_effect(card.effect_id, card.magnitude)]
 				break
 		var btn := Button.new()
 		btn.custom_minimum_size = Vector2(380, 52)
@@ -386,3 +400,39 @@ func show_settlement_error(won: bool, err_text: String) -> void:
 		back_btn.text = "返回星图"
 		back_btn.pressed.connect(func(): back_to_map_requested.emit())
 		_body.add_child(back_btn)
+
+
+func _format_affixes(ids: Array) -> String:
+	if ids.is_empty():
+		return "无"
+	const LABELS := {
+		"solar_flare": "太阳耀斑",
+		"gravity_wave": "引力波震荡",
+		"dark_domain": "低光速黑域",
+		"unstable_orbit": "失稳轨道",
+		"reinforced": "重装强化",
+		"accelerated": "超速推进",
+		"overcharged": "过载弹幕",
+		"phase_guard": "相位护盾",
+		"void_tempered": "虚空抗性",
+	}
+	var out: Array[String] = []
+	for id_var in ids:
+		var key := String(id_var)
+		out.append(String(LABELS.get(key, key)))
+	return "、".join(out)
+
+
+func _weapon_name(content: Resource, weapon_id: String) -> String:
+	for w in content.weapons:
+		if w.id == weapon_id:
+			return w.display_name
+	return weapon_id
+
+
+func _format_card_effect(effect_id: String, mag: float) -> String:
+	if mag >= 1.0:
+		if is_equal_approx(mag, roundf(mag)):
+			return "+%d %s" % [roundi(mag), effect_id]
+		return "+%.1f %s" % [mag, effect_id]
+	return "+%.0f%% %s" % [mag * 100.0, effect_id]

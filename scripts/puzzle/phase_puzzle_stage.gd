@@ -6,6 +6,7 @@ signal puzzle_skipped
 signal timer_updated(elapsed: float, limit: float, locked_count: int, total_count: int)
 
 const PlayerScene := preload("res://scenes/player/player_3d.tscn")
+const ModelLoader := preload("res://scripts/systems/model_loader.gd")
 const TRIGGER_RADIUS := 6.5
 const TIME_LIMIT := 10.0
 
@@ -52,14 +53,18 @@ func _build_environment() -> void:
 	camera.fov = 50.0
 	add_child(camera)
 
-	var floor_mesh := MeshInstance3D.new()
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(20.0, 20.0)
-	floor_mesh.mesh = plane
-	var fmat := StandardMaterial3D.new()
-	fmat.albedo_color = Color(0.09, 0.14, 0.22, 1.0)
-	floor_mesh.material_override = fmat
-	add_child(floor_mesh)
+	var deck: Node3D = ModelLoader.instantiate_glb("res://assets/models/puzzle_deck.glb")
+	if deck != null:
+		add_child(deck)
+	else:
+		var floor_mesh := MeshInstance3D.new()
+		var plane := PlaneMesh.new()
+		plane.size = Vector2(20.0, 20.0)
+		floor_mesh.mesh = plane
+		var fmat := StandardMaterial3D.new()
+		fmat.albedo_color = Color(0.09, 0.14, 0.22, 1.0)
+		floor_mesh.material_override = fmat
+		add_child(floor_mesh)
 
 	var ring := MeshInstance3D.new()
 	var torus := TorusMesh.new()
@@ -90,17 +95,21 @@ func _spawn_beacons() -> void:
 		root.beacon_index = i
 		root.stage = self
 		root.position = offsets[i]
-		var mesh := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = 0.5
-		cyl.bottom_radius = 0.65
-		cyl.height = 1.6
-		mesh.mesh = cyl
-		mesh.position = Vector3(0.0, 0.8, 0.0)
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = Color(1.0, 0.65, 0.2, 1.0)
-		mesh.material_override = mat
-		root.add_child(mesh)
+		var beacon_glb: Node3D = ModelLoader.instantiate_glb("res://assets/models/prop_phase_beacon.glb")
+		if beacon_glb != null:
+			root.add_child(beacon_glb)
+		else:
+			var mesh := MeshInstance3D.new()
+			var cyl := CylinderMesh.new()
+			cyl.top_radius = 0.5
+			cyl.bottom_radius = 0.65
+			cyl.height = 1.6
+			mesh.mesh = cyl
+			mesh.position = Vector3(0.0, 0.8, 0.0)
+			mesh.material_override = mat
+			root.add_child(mesh)
 
 		var lbl := Label3D.new()
 		lbl.position = Vector3(0.0, 2.0, 0.0)
@@ -161,6 +170,11 @@ func lock_beacon(index: int) -> void:
 	b["locked"] = true
 	var mat: StandardMaterial3D = b["mat"]
 	mat.albedo_color = Color(0.22, 0.96, 0.55, 1.0)
+	var lock_overlay := StandardMaterial3D.new()
+	lock_overlay.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	lock_overlay.albedo_color = Color(0.22, 0.96, 0.55, 0.55)
+	lock_overlay.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ModelLoader.apply_material_overlay(b["node"], lock_overlay)
 	var lbl: Label3D = b["label"]
 	lbl.text = "相位已锁定 ✓"
 	var locked := _locked_count()
@@ -188,6 +202,7 @@ func reset_puzzle() -> void:
 		b["locked"] = false
 		var mat: StandardMaterial3D = b["mat"]
 		mat.albedo_color = Color(1.0, 0.65, 0.2, 1.0)
+		ModelLoader.apply_material_overlay(b["node"], null)
 		var lbl: Label3D = b["label"]
 		lbl.text = "相位信标 %d [按E/射击锁定]" % (i + 1)
 	timer_updated.emit(0.0, TIME_LIMIT, 0, beacons.size())

@@ -3,9 +3,11 @@ extends CharacterBody3D
 
 signal killed(enemy: Node3D, by_hazard: bool)
 signal boss_attack_telegraphed(pattern: String, direction: Vector3, seconds: float)
+signal boss_attack_fired
 
 const Encounters = preload("res://scripts/combat/encounter_catalog.gd")
 const BossAI = preload("res://scripts/combat/boss_ai.gd")
+const ModelLoader = preload("res://scripts/systems/model_loader.gd")
 const ProjectileScene := preload("res://scenes/weapons/projectile_3d.tscn")
 
 var archetype: String = "rusher" # "rusher", "sentinel", "elite", "boss"
@@ -35,6 +37,11 @@ var _contact_timer: float = 0.0
 var _external_velocity: Vector3 = Vector3.ZERO
 var _body_mesh: MeshInstance3D
 var _body_mat: StandardMaterial3D
+var _visual_root: Node3D = null
+var _telegraph_overlay: StandardMaterial3D = null
+var mark_timer: float = 0.0
+var _mark_ring: MeshInstance3D = null
+var _has_affixes: bool = false
 
 
 func configure(kind: String, strength_pct: int, affixes: Array, arena_node: Node, boss_id: String = "") -> void:
@@ -94,11 +101,12 @@ func configure(kind: String, strength_pct: int, affixes: Array, arena_node: Node
 		flare_damage_scale = _hazard_taken
 	hp = max_hp
 	is_dead = false
+	_has_affixes = not affixes.is_empty()
 	_build_visuals()
 
 
 func _build_visuals() -> void:
-	if _body_mesh != null:
+	if _visual_root != null or _body_mesh != null:
 		return
 	var col := CollisionShape3D.new()
 	var sph := SphereShape3D.new()
@@ -107,36 +115,43 @@ func _build_visuals() -> void:
 	col.position = Vector3(0.0, hit_radius, 0.0)
 	add_child(col)
 
-	_body_mesh = MeshInstance3D.new()
-	_body_mat = StandardMaterial3D.new()
+	_telegraph_overlay = StandardMaterial3D.new()
+	_telegraph_overlay.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_telegraph_overlay.albedo_color = Color(1.0, 0.22, 0.08, 0.62)
+	_telegraph_overlay.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+
+	var model_path: String = "res://assets/models/enemy_%s.glb" % archetype
 	if archetype == "boss":
-		var box := BoxMesh.new()
-		box.size = Vector3(1.8, 2.0, 1.8)
-		_body_mesh.mesh = box
-		_body_mesh.position = Vector3(0.0, 1.0, 0.0)
-		_body_mat.albedo_color = Color(0.88, 0.16, 0.34, 1.0)
-	elif archetype == "elite":
-		var box := BoxMesh.new()
-		box.size = Vector3(1.1, 1.5, 1.1)
-		_body_mesh.mesh = box
-		_body_mesh.position = Vector3(0.0, 0.75, 0.0)
-		_body_mat.albedo_color = Color(0.96, 0.72, 0.15, 1.0)
-	elif archetype == "sentinel":
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = 0.25
-		cyl.bottom_radius = 0.52
-		cyl.height = 1.3
-		_body_mesh.mesh = cyl
-		_body_mesh.position = Vector3(0.0, 0.65, 0.0)
-		_body_mat.albedo_color = Color(0.92, 0.38, 0.24, 1.0)
+		var bid: String = boss_ai.id if boss_ai != null else "shelter_guardian"
+		model_path = "res://assets/models/boss_%s.glb" % bid
+	var glb_root: Node3D = ModelLoader.instantiate_glb(model_path)
+	if glb_root != null:
+		_visual_root = glb_root
+		add_child(_visual_root)
 	else:
+		_body_mesh = MeshInstance3D.new()
+		_body_mat = StandardMaterial3D.new()
 		var box := BoxMesh.new()
 		box.size = Vector3(0.8, 1.1, 0.8)
 		_body_mesh.mesh = box
 		_body_mesh.position = Vector3(0.0, 0.55, 0.0)
 		_body_mat.albedo_color = Color(1.0, 0.52, 0.18, 1.0)
-	_body_mesh.material_override = _body_mat
-	add_child(_body_mesh)
+		_body_mesh.material_override = _body_mat
+		add_child(_body_mesh)
+
+	if _has_affixes:
+		var aura := MeshInstance3D.new()
+		var torus := TorusMesh.new()
+		torus.inner_radius = hit_radius + 0.10
+		torus.outer_radius = hit_radius + 0.22
+		aura.mesh = torus
+		aura.position = Vector3(0.0, 0.04, 0.0)
+		var amat := StandardMaterial3D.new()
+		amat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		amat.albedo_color = Color(0.96, 0.76, 0.22, 0.9)
+		amat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		aura.material_override = amat
+		add_child(aura)
 
 
 func _physics_process(delta: float) -> void:
@@ -167,6 +182,11 @@ func _physics_process(delta: float) -> void:
 
 	if _contact_timer > 0.0:
 		_contact_timer -= delta
+	if mark_timer > 0.0:
+		mark_timer = maxf(mark_timer - delta, 0.0)
+		if _mark_ring != null:
+			_mark_ring.visible = mark_timer > 0.0
+			_mark_ring.rotate_y(delta * 3.5)
 	if dist <= hit_radius + 0.55 and _contact_timer <= 0.0:
 		_contact_timer = 0.65
 		if player.has_method("take_damage"):
@@ -219,11 +239,16 @@ func _fire_pattern(dir: Vector3) -> void:
 func _tick_boss(delta: float, direction: Vector3) -> void:
 	match boss_ai.tick(delta, direction):
 		BossAI.Event.TELEGRAPH:
+			if _visual_root != null:
+				ModelLoader.apply_material_overlay(_visual_root, _telegraph_overlay)
 			if _body_mat != null:
 				_body_mat.emission_enabled = true
 				_body_mat.emission = Color(0.92, 0.22, 0.06)
 			boss_attack_telegraphed.emit(boss_ai.pattern, boss_ai.aim, boss_ai.windup_seconds)
 		BossAI.Event.FIRE:
+			boss_attack_fired.emit()
+			if _visual_root != null:
+				ModelLoader.apply_material_overlay(_visual_root, null)
 			if _body_mat != null:
 				_body_mat.emission_enabled = false
 			var attack: Dictionary = BossAI.ATTACKS[boss_ai.pattern]
@@ -271,6 +296,33 @@ func apply_external_pull(delta_pos: Vector3) -> void:
 
 func apply_knockback(impulse: Vector3) -> void:
 	_external_velocity += impulse * knockback_resistance_scale
+
+
+func apply_mark(seconds: float) -> void:
+	mark_timer = maxf(mark_timer, seconds)
+	if _mark_ring == null:
+		_mark_ring = MeshInstance3D.new()
+		var torus := TorusMesh.new()
+		torus.inner_radius = 0.32
+		torus.outer_radius = 0.44
+		_mark_ring.mesh = torus
+		_mark_ring.position = Vector3(0.0, 1.85, 0.0)
+		var mmat := StandardMaterial3D.new()
+		mmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mmat.albedo_color = Color(0.28, 1.0, 0.78, 0.95)
+		mmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_mark_ring.material_override = mmat
+		add_child(_mark_ring)
+	_mark_ring.visible = true
+
+
+func is_marked() -> bool:
+	return mark_timer > 0.0 and not is_dead
+
+
+func interrupt_cast(min_delay: float = 0.8) -> void:
+	if not is_boss:
+		_shoot_timer = maxf(_shoot_timer, min_delay)
 
 
 func take_damage(amount: float, impulse: Vector3 = Vector3.ZERO, by_hazard: bool = false) -> void:

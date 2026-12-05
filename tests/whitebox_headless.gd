@@ -33,6 +33,8 @@ func _run_all() -> void:
 	await _test_light_puzzle()
 	_test_touch_finger_isolation()
 	await _test_review_regressions()
+	await _test_step3a_weapons_hazards_and_ui()
+	await _test_step3b_glb_pipeline_and_perf_ui()
 
 	print("Whitebox headless: %d checks, %d failures" % [_checks, _failures])
 	_temp = null
@@ -99,6 +101,7 @@ func _test_dual_weapons() -> void:
 	e2.move_speed = 0.0
 	var e2_hp_before: float = float(e2.get("hp"))
 	var p: CharacterBody3D = arena.get_player()
+	p.set_physics_process(false)
 	p.global_position = Vector3(0.0, 0.0, 8.0)
 	p.weapon.try_fire(Vector3(0.0, 0.0, -1.0))
 	for _i in 18:
@@ -140,6 +143,7 @@ func _test_hazards_and_safe_zone() -> void:
 	await get_tree().physics_frame
 
 	var p: CharacterBody3D = arena.get_player()
+	p.set_physics_process(false)
 	p.shield = 10.0
 	var flare_pos := Vector3(-6.0, 0.0, -4.0)
 	var flare: Node3D = arena.spawn_solar_flare(flare_pos, 4.2)
@@ -364,6 +368,227 @@ func _test_review_regressions() -> void:
 	m2._on_material_picked("curvature_engineer", mat_node)
 	_expect(m2.active_stage._sample_pickup == null, "successful sample commit frees pickup")
 	m2.queue_free()
+	await get_tree().process_frame
+
+
+func _test_step3a_weapons_hazards_and_ui() -> void:
+	# 1. Prep screen 4-column weapon grid with all 8 weapons
+	GameManager.finish_run(false)
+	var main := MainScene.instantiate()
+	get_tree().root.add_child(main)
+	await get_tree().process_frame
+	var w_grid: Node = main.menus.find_child("WeaponGrid", true, false)
+	_expect(w_grid is GridContainer and (w_grid as GridContainer).columns == 4 and w_grid.get_child_count() == 8, "prep screen uses 4-column grid for 8 weapons")
+	main.queue_free()
+	await get_tree().process_frame
+
+	_expect(GameManager.begin_run(303, 2, "light_sniper") == OK, "begin run for Step 3A weapon tests")
+	var run: Dictionary = GameManager.get_run_state()
+	var map: Dictionary = run["maps"].back()
+	var arena := ArenaScene.instantiate()
+	get_tree().root.add_child(arena)
+	var mods := CombatDefs.build_combat_modifiers(GameManager.content, run, SaveManager.meta_data)
+	arena.setup_stage("battle_1", "battle", map, mods, true, true)
+	await get_tree().physics_frame
+	var p: CharacterBody3D = arena.get_player()
+	p.set_physics_process(false)
+
+	# 2. light_sniper (charged_piercing) pierces 3 aligned enemies
+	p.global_position = Vector3(0.0, 0.0, 8.0)
+	var s1: Node3D = arena.spawn_enemy("rusher", Vector3(0.0, 0.0, 4.5), 100, [])
+	var s2: Node3D = arena.spawn_enemy("rusher", Vector3(0.0, 0.0, 2.5), 100, [])
+	var s3: Node3D = arena.spawn_enemy("rusher", Vector3(0.0, 0.0, 0.5), 100, [])
+	for s_enemy in [s1, s2, s3]:
+		s_enemy.move_speed = 0.0
+	for _i in 32:
+		p.weapon.update_trigger(true, Vector3(0.0, 0.0, -1.0), 1.0 / 60.0)
+		await get_tree().physics_frame
+	for _i in 15:
+		await get_tree().physics_frame
+	_expect(not is_instance_valid(s1) and not is_instance_valid(s2) and not is_instance_valid(s3), "charged_piercing pierces 3 aligned enemies")
+
+	# 3. sophon_scatter (scatter) hits and knocks back close enemy
+	run["weapon_id"] = "sophon_scatter"
+	mods = CombatDefs.build_combat_modifiers(GameManager.content, run, SaveManager.meta_data)
+	p.apply_run_modifiers(mods, arena, arena.camera)
+	var sc1: Node3D = arena.spawn_enemy("warden", Vector3(0.0, 0.0, 4.8), 100, [])
+	sc1.move_speed = 0.0
+	var sc_hp_before: float = float(sc1.get("hp"))
+	p.weapon.try_fire(Vector3(0.0, 0.0, -1.0))
+	for _i in 15:
+		await get_tree().physics_frame
+	_expect(not is_instance_valid(sc1) or (float(sc1.get("hp")) < sc_hp_before and sc1.global_position.z < 4.8), "scatter damages and knocks back close enemy")
+	if is_instance_valid(sc1):
+		sc1.queue_free()
+	await get_tree().process_frame
+
+	# 4. curvature_laser (beam) ramps heat and increases tick damage
+	run["weapon_id"] = "curvature_laser"
+	mods = CombatDefs.build_combat_modifiers(GameManager.content, run, SaveManager.meta_data)
+	p.apply_run_modifiers(mods, arena, arena.camera)
+	p.weapon.crit_chance = 0.0
+	var bm1: Node3D = arena.spawn_enemy("boss", Vector3(0.0, 0.0, 3.0), 100, [], "shelter_guardian")
+	bm1.move_speed = 0.0
+	bm1.set_physics_process(false)
+	var hp0: float = float(bm1.get("hp"))
+	p.weapon.try_fire(Vector3(0.0, 0.0, -1.0))
+	var cold_dmg: float = hp0 - float(bm1.get("hp"))
+	for _i in 85:
+		p.weapon.update_trigger(true, Vector3(0.0, 0.0, -1.0), 1.0 / 60.0)
+	var hp1: float = float(bm1.get("hp"))
+	p.weapon.fire_cooldown = 0.0
+	p.weapon.try_fire(Vector3(0.0, 0.0, -1.0))
+	var hot_dmg: float = hp1 - float(bm1.get("hp"))
+	_expect(p.weapon._beam_heat > 0.8, "beam ramps heat")
+	_expect(hot_dmg > cold_dmg, "beam increases tick damage (cold=%.2f hot=%.2f)" % [cold_dmg, hot_dmg])
+	bm1.queue_free()
+	await get_tree().process_frame
+
+	# 5. droplet_resonance (ricochet) bounces across 3 clustered enemies
+	run["weapon_id"] = "droplet_resonance"
+	mods = CombatDefs.build_combat_modifiers(GameManager.content, run, SaveManager.meta_data)
+	p.apply_run_modifiers(mods, arena, arena.camera)
+	var r1: Node3D = arena.spawn_enemy("warden", Vector3(0.0, 0.0, 4.5), 100, [])
+	var r2: Node3D = arena.spawn_enemy("warden", Vector3(2.0, 0.0, 4.5), 100, [])
+	var r3: Node3D = arena.spawn_enemy("warden", Vector3(3.8, 0.0, 4.5), 100, [])
+	for r_enemy in [r1, r2, r3]:
+		r_enemy.move_speed = 0.0
+	p.weapon.try_fire(Vector3(0.0, 0.0, -1.0))
+	for _i in 24:
+		await get_tree().physics_frame
+	_expect(float(r1.get("hp")) < float(r1.get("max_hp")) and float(r2.get("hp")) < float(r2.get("max_hp")) and float(r3.get("hp")) < float(r3.get("max_hp")), "ricochet bounces across 3 clustered enemies")
+	for r_enemy in [r1, r2, r3]:
+		if is_instance_valid(r_enemy):
+			r_enemy.queue_free()
+	await get_tree().process_frame
+
+	# 6. floating_sentry (drone_mark) prioritizes marked enemy
+	run["weapon_id"] = "floating_sentry"
+	mods = CombatDefs.build_combat_modifiers(GameManager.content, run, SaveManager.meta_data)
+	p.apply_run_modifiers(mods, arena, arena.camera)
+	_expect(p.weapon._drones.size() >= 2, "drone_mark spawns orbiting drones")
+	var unmarked: Node3D = arena.spawn_enemy("warden", Vector3(-2.0, 0.0, 5.5), 100, [])
+	var marked: Node3D = arena.spawn_enemy("warden", Vector3(0.0, 0.0, 4.0), 100, [])
+	unmarked.move_speed = 0.0
+	marked.move_speed = 0.0
+	marked.apply_mark(4.0)
+	for _i in 35:
+		await get_tree().physics_frame
+	_expect(float(marked.get("hp")) < float(marked.get("max_hp")) and is_equal_approx(float(unmarked.get("hp")), float(unmarked.get("max_hp"))), "drones prioritize marked enemy")
+	unmarked.queue_free()
+	marked.queue_free()
+	await get_tree().process_frame
+
+	# 7. dimensional_blockade (shockwave_trap) hits wide enemies and deploys slow trap
+	run["weapon_id"] = "dimensional_blockade"
+	mods = CombatDefs.build_combat_modifiers(GameManager.content, run, SaveManager.meta_data)
+	p.apply_run_modifiers(mods, arena, arena.camera)
+	var w1: Node3D = arena.spawn_enemy("warden", Vector3(-1.0, 0.0, 4.5), 100, [])
+	var w2: Node3D = arena.spawn_enemy("warden", Vector3(1.0, 0.0, 4.5), 100, [])
+	w1.move_speed = 0.0
+	w2.move_speed = 0.0
+	p.weapon.try_fire(Vector3(0.0, 0.0, -1.0))
+	for _i in 45:
+		await get_tree().physics_frame
+	_expect(float(w1.get("hp")) < float(w1.get("max_hp")) and float(w2.get("hp")) < float(w2.get("max_hp")), "shockwave hits wide enemies")
+	_expect(arena.get_enemy_speed_multiplier_at(Vector3(0.0, 0.0, -1.0), false) < 1.0, "shockwave deploys blockade slow trap")
+	w1.queue_free()
+	w2.queue_free()
+	await get_tree().process_frame
+
+	# 8. unstable_orbit hazard respects safe zone & erupts after 1.1s
+	var orbit: Node3D = arena.spawn_unstable_orbit(Vector3(0.0, 0.0, 6.0), 3.4)
+	var orbit_safe_dist: float = Vector2(orbit.global_position.x - arena.SAFE_ZONE_POS.x, orbit.global_position.z - arena.SAFE_ZONE_POS.z).length()
+	var edge_orbit: Node3D = arena.spawn_unstable_orbit(Vector3(0.0, 0.0, 12.0), 3.4)
+	var edge_distance := Vector2(edge_orbit.global_position.x - arena.SAFE_ZONE_POS.x, edge_orbit.global_position.z - arena.SAFE_ZONE_POS.z).length()
+	_expect(edge_distance >= arena.SAFE_ZONE_RADIUS + 3.4, "arena edge clamp keeps orbit outside the safe zone")
+	edge_orbit.queue_free()
+	_expect(orbit_safe_dist >= arena.SAFE_ZONE_RADIUS + 3.4, "unstable_orbit never overlaps safe zone")
+	var omob: Node3D = arena.spawn_enemy("rusher", orbit.global_position, 100, [])
+	omob.move_speed = 0.0
+	for _i in 75:
+		await get_tree().physics_frame
+	_expect(not is_instance_valid(omob), "unstable_orbit erupts after 1.1s and kills mob")
+
+	# 9. Boss ground telegraph + HUD Boss bar + SfxSynth silent count
+	var hud_script := preload("res://scripts/ui/hud_overlay.gd")
+	var hud: Control = hud_script.new()
+	get_tree().root.add_child(hud)
+	hud.bind_stage(arena, "测试", "第1章", false)
+	var boss: Node3D = arena.spawn_enemy("boss", Vector3(0.0, 0.0, -4.0), 100, ["reinforced"], "broadcast_warden")
+	boss.set_physics_process(false)
+	boss._tick_boss(1.0, Vector3.BACK)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_expect(arena.get_active_telegraph_count() >= 1, "Boss telegraph creates ground warning")
+	_expect(hud._boss_box.visible and hud._boss_label.text.contains("暗森中继官"), "HUD shows Boss health bar and name")
+	_expect(arena.sfx != null and arena.sfx.play_count > 0, "SfxSynth records silent play_count in headless mode")
+	arena._physics_process(0.8)
+	_expect(arena.get_active_telegraph_count() == 1 and arena.get_enemy_projectiles().is_empty(), "warning stays while slowed Boss has not fired")
+	boss._tick_boss(1.0, Vector3.BACK)
+	_expect(arena.get_active_telegraph_count() == 0 and not arena.get_enemy_projectiles().is_empty(), "Boss firing clears the ground warning")
+	hud.queue_free()
+	arena.queue_free()
+	await get_tree().process_frame
+
+
+func _test_step3b_glb_pipeline_and_perf_ui() -> void:
+	var model_loader := preload("res://scripts/systems/model_loader.gd")
+	var expected_glbs: Array[String] = [
+		"pioneer_rigged.glb", "arena_deck.glb", "puzzle_deck.glb",
+		"enemy_rusher.glb", "enemy_sentinel.glb", "enemy_interceptor.glb",
+		"enemy_warden.glb", "enemy_artillery.glb", "enemy_elite.glb",
+		"boss_shelter_guardian.glb", "boss_broadcast_warden.glb", "boss_deadline_sentinel.glb",
+		"prop_curvature_sample.glb", "prop_phase_beacon.glb",
+	]
+	for fname in expected_glbs:
+		var res_path: String = "res://assets/models/" + fname
+		var inst: Node3D = model_loader.instantiate_glb(res_path)
+		_expect(inst != null, "instantiate_glb loads " + fname)
+		if inst != null:
+			inst.free()
+
+	var direct_pioneer: Node3D = model_loader.instantiate_glb_direct("res://assets/models/pioneer_rigged.glb")
+	_expect(direct_pioneer != null, "instantiate_glb_direct loads pioneer_rigged.glb without .godot cache")
+	if direct_pioneer != null:
+		var skel: Node = direct_pioneer.find_child("Skeleton3D", true, false)
+		var ap: AnimationPlayer = model_loader.find_animation_player(direct_pioneer)
+		_expect(skel is Skeleton3D and (skel as Skeleton3D).get_bone_count() >= 8, "pioneer_rigged.glb has 8+ bones")
+		for clip in ["idle", "move", "dash"]:
+			_expect(ap != null and model_loader.resolve_anim_name(ap, clip) != &"", "pioneer_rigged.glb has " + clip + " animation")
+		direct_pioneer.free()
+
+	GameManager.finish_run(false)
+	_expect(GameManager.begin_run(404, 2, "pulse_assault") == OK, "begin run for Step 3B tests")
+	var renderer_key := "rendering/renderer/rendering_method"
+	var mobile: String = ProjectSettings.get_setting_with_override_and_custom_features(renderer_key, PackedStringArray(["android", "mobile"]))
+	var compat: String = ProjectSettings.get_setting_with_override_and_custom_features(renderer_key, PackedStringArray(["android", "mobile", "android_compat"]))
+	_expect(mobile == "mobile" and compat == "gl_compatibility", "Android renderer settings select distinct backends")
+	var run: Dictionary = GameManager.get_run_state()
+	var map: Dictionary = run["maps"].back()
+	var mods := CombatDefs.build_combat_modifiers(GameManager.content, run, SaveManager.meta_data)
+	var arena := ArenaScene.instantiate()
+	get_tree().root.add_child(arena)
+	preload("res://scripts/systems/graphics_settings.gd").low_quality = false
+	arena.setup_stage("battle_1", "battle", map, mods, true, false)
+	_expect(arena._main_light.shadow_enabled, "high quality starts with directional shadows enabled")
+	await get_tree().physics_frame
+
+	var p: CharacterBody3D = arena.get_player()
+	InputRouter.press_touch_action(&"dash")
+	await get_tree().physics_frame
+	_expect(p._anim_player != null and p._current_anim.ends_with("dash"), "dashing switches player animation to dash")
+
+	for bid in ["shelter_guardian", "broadcast_warden", "deadline_sentinel"]:
+		var b: Node3D = arena.spawn_enemy("boss", Vector3(0.0, 0.0, -4.0), 100, [], bid)
+		_expect(b._visual_root != null, "boss %s loads GLB visual subtree" % bid)
+		b.queue_free()
+	await get_tree().process_frame
+
+	arena.set_low_quality(true)
+	var flare: Node3D = arena.spawn_solar_flare(Vector3(0.0, 0.0, -4.0), 4.0)
+	_expect(not arena._main_light.shadow_enabled and flare.visible, "low quality disables shadows while keeping ground hazard warnings visible")
+	arena.queue_free()
 	await get_tree().process_frame
 
 

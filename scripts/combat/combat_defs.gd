@@ -59,6 +59,7 @@ static func build_combat_modifiers(content: Resource, run_state: Dictionary, met
 		"has_emergency_shield": "emergency_shield" in char_milestones,
 		"has_hazard_resistance": "hazard_resistance" in char_milestones,
 		"has_shield_recovery": "shield_recovery" in char_milestones,
+		"char_milestones": char_milestones,
 		"dash_cdr": clampf(dash_cdr, 0.0, 0.60),
 		"shield_on_kill_ratio": float(effects.get("shield_on_kill", 0.0)),
 		"env_damage_mult": float(effects.get("environment_damage_multiplier", 0.0)),

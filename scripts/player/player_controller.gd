@@ -6,6 +6,7 @@ signal dash_changed(charges: int, max_charges: int, cooldown_ratio: float)
 signal player_died
 
 const WeaponScript := preload("res://scripts/weapons/weapon_controller.gd")
+const ModelLoader := preload("res://scripts/systems/model_loader.gd")
 
 var max_hp: float = 100.0
 var hp: float = 100.0
@@ -33,6 +34,12 @@ var has_emergency_shield: bool = false
 var _emergency_used: bool = false
 var has_hazard_resistance: bool = false
 var has_shield_recovery: bool = false
+var has_second_wind: bool = false
+var _second_wind_used: bool = false
+var has_status_resistance: bool = false
+var has_phase_step: bool = false
+var has_adaptive_armor: bool = false
+var has_survival_instinct: bool = false
 var shield_on_kill_ratio: float = 0.0
 
 var aim_direction: Vector3 = Vector3.FORWARD
@@ -43,6 +50,9 @@ var weapon: Node3D = null
 var _visual_pivot: Node3D
 var _body_mesh: MeshInstance3D
 var _body_mat: StandardMaterial3D
+var _anim_player: AnimationPlayer = null
+var _current_anim: String = ""
+var _iframe_overlay_mat: StandardMaterial3D = null
 
 
 func _ready() -> void:
@@ -66,6 +76,18 @@ func _build_visuals() -> void:
 	_visual_pivot = Node3D.new()
 	add_child(_visual_pivot)
 
+	_iframe_overlay_mat = StandardMaterial3D.new()
+	_iframe_overlay_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_iframe_overlay_mat.albedo_color = Color(0.65, 0.98, 1.0, 0.45)
+	_iframe_overlay_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+
+	var glb_root: Node3D = ModelLoader.instantiate_glb("res://assets/models/pioneer_rigged.glb")
+	if glb_root != null:
+		_visual_pivot.add_child(glb_root)
+		_anim_player = ModelLoader.find_animation_player(glb_root)
+		_play_anim("idle")
+		return
+
 	_body_mesh = MeshInstance3D.new()
 	var mesh := CapsuleMesh.new()
 	mesh.radius = 0.38
@@ -76,16 +98,6 @@ func _build_visuals() -> void:
 	_body_mat.albedo_color = Color(0.22, 0.76, 0.96, 1.0)
 	_body_mesh.material_override = _body_mat
 	_visual_pivot.add_child(_body_mesh)
-
-	var barrel := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3(0.18, 0.16, 0.65)
-	barrel.mesh = box
-	barrel.position = Vector3(0.0, 0.82, -0.45)
-	var bmat := StandardMaterial3D.new()
-	bmat.albedo_color = Color(0.95, 0.95, 1.0, 1.0)
-	barrel.material_override = bmat
-	_visual_pivot.add_child(barrel)
 
 
 func apply_run_modifiers(mods: Dictionary, arena_node: Node, cam: Camera3D) -> void:
@@ -102,6 +114,13 @@ func apply_run_modifiers(mods: Dictionary, arena_node: Node, cam: Camera3D) -> v
 	has_emergency_shield = bool(mods.get("has_emergency_shield", false))
 	has_hazard_resistance = bool(mods.get("has_hazard_resistance", false))
 	has_shield_recovery = bool(mods.get("has_shield_recovery", false))
+	var milestones: Array = mods.get("char_milestones", [])
+	has_second_wind = "second_wind" in milestones
+	has_status_resistance = "status_resistance" in milestones
+	has_phase_step = "phase_step" in milestones
+	has_adaptive_armor = "adaptive_armor" in milestones
+	has_survival_instinct = "survival_instinct" in milestones
+	_second_wind_used = false
 	shield_on_kill_ratio = float(mods.get("shield_on_kill_ratio", 0.0))
 	_emergency_used = false
 	is_dead = false
@@ -148,27 +167,37 @@ func _physics_process(delta: float) -> void:
 	if is_dashing:
 		dash_timer -= delta
 		velocity = dash_dir * dash_speed * (1.35 if wave_boost_timer > 0.0 else 1.0)
+		if weapon != null and weapon.has_method("on_dash_interrupt"):
+			weapon.on_dash_interrupt()
 		if dash_timer <= 0.0:
 			is_dashing = false
 	else:
 		var speed_scale := 1.35 if wave_boost_timer > 0.0 else 1.0
+		if has_survival_instinct and hp < max_hp * 0.40:
+			speed_scale *= 1.15
 		if weapon != null and weapon.post_fire_recovery > 0.0:
 			speed_scale *= 0.65
 		velocity = move_3d * base_move_speed * speed_scale
-		if InputRouter.is_shooting() and weapon != null:
-			weapon.try_fire(aim_direction)
+		if weapon != null:
+			weapon.update_trigger(InputRouter.is_shooting(), aim_direction, delta)
 
 	move_and_slide()
 	global_position.x = clampf(global_position.x, -arena_half, arena_half)
 	global_position.z = clampf(global_position.z, -arena_half, arena_half)
 	global_position.y = 0.0
+	if is_dashing:
+		_play_anim("dash")
+	elif Vector2(velocity.x, velocity.z).length() > 0.4:
+		_play_anim("move")
+	else:
+		_play_anim("idle")
 	_update_visual_tint()
 
 
 func _start_dash(move_3d: Vector3) -> void:
 	is_dashing = true
 	dash_timer = dash_duration
-	invuln_timer = 0.22
+	invuln_timer = 0.30 if has_phase_step else 0.22
 	dash_charges -= 1
 	dash_recharge_timer = 0.0
 	dash_dir = move_3d.normalized() if move_3d.length() > 0.1 else aim_direction.normalized()
@@ -184,17 +213,25 @@ func take_damage(amount: float, is_hazard: bool = false) -> bool:
 	if is_dead or is_invulnerable() or amount <= 0.0:
 		return false
 	var dmg := amount * (0.75 if (is_hazard and has_hazard_resistance) else 1.0)
+	if is_hazard and has_status_resistance:
+		dmg *= 0.85
+	if has_adaptive_armor and shield > 0.0:
+		dmg *= 0.88
 	if shield > 0.0:
 		var absorbed := minf(shield, dmg)
 		shield -= absorbed
 		dmg -= absorbed
 	if dmg > 0.0:
 		hp = maxf(hp - dmg, 0.0)
+	if hp <= 0.0 and has_second_wind and not _second_wind_used:
+		_second_wind_used = true
+		hp = max_hp * 0.30
+		invuln_timer = maxf(invuln_timer, 0.8)
 	if has_emergency_shield and not _emergency_used and hp > 0.0 and hp <= max_hp * 0.25:
 		_emergency_used = true
 		shield = minf(max_shield, shield + 30.0)
 		invuln_timer = maxf(invuln_timer, 0.6)
-	post_hit_iframes = 0.25
+	post_hit_iframes = 0.35 if has_status_resistance else 0.25
 	health_changed.emit(hp, max_hp, shield, max_shield)
 	if hp <= 0.0:
 		is_dead = true
@@ -217,7 +254,18 @@ func on_enemy_killed() -> void:
 		health_changed.emit(hp, max_hp, shield, max_shield)
 
 
+func _play_anim(short_name: String) -> void:
+	if _anim_player == null:
+		return
+	var anim_name: StringName = ModelLoader.resolve_anim_name(_anim_player, short_name)
+	if anim_name != &"" and _current_anim != String(anim_name):
+		_current_anim = String(anim_name)
+		_anim_player.play(anim_name)
+
+
 func _update_visual_tint() -> void:
+	if _visual_pivot != null:
+		ModelLoader.apply_material_overlay(_visual_pivot, _iframe_overlay_mat if is_invulnerable() else null)
 	if _body_mat == null:
 		return
 	if is_invulnerable():

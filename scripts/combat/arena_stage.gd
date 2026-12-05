@@ -7,10 +7,15 @@ signal quest_material_picked(quest_id: String, node_id: String)
 signal exit_requested
 
 const Encounters = preload("res://scripts/combat/encounter_catalog.gd")
+const BossAI = preload("res://scripts/combat/boss_ai.gd")
 const PlayerScene := preload("res://scenes/player/player_3d.tscn")
 const EnemyScene := preload("res://scenes/npcs/enemy_3d.tscn")
 const SolarFlareScript := preload("res://scripts/combat/hazard_solar_flare.gd")
 const DarkDomainScript := preload("res://scripts/combat/hazard_dark_domain.gd")
+const UnstableOrbitScript := preload("res://scripts/combat/hazard_unstable_orbit.gd")
+const SfxSynthScript := preload("res://scripts/audio/sfx_synth.gd")
+const ModelLoader := preload("res://scripts/systems/model_loader.gd")
+const GraphicsSettings := preload("res://scripts/systems/graphics_settings.gd")
 
 const SAFE_ZONE_POS := Vector3(0.0, 0.0, 8.0)
 const SAFE_ZONE_RADIUS := 3.6
@@ -25,15 +30,21 @@ var is_revisit: bool = false
 
 var camera: Camera3D
 var player: CharacterBody3D
+var _main_light: DirectionalLight3D = null
+var low_quality_mode: bool = false
 
 var _enemies: Array[Node3D] = []
 var _enemy_projectiles: Array[Node3D] = []
 var _dark_domains: Array[Node3D] = []
+var _blockade_traps: Array[Dictionary] = []
+var _active_telegraphs: Dictionary = {}
 var _wave_index: int = 0
 var _waves: Array = []
 var _combat_finished: bool = false
 var _flare_timer: float = 2.8
 var _wave_timer: float = 5.0
+var _orbit_timer: float = 3.8
+var sfx: Node = null
 var _gravity_wave_active: bool = false
 var _gravity_wave_radius: float = 0.0
 var _gravity_wave_mesh: MeshInstance3D = null
@@ -59,6 +70,10 @@ func setup_stage(p_node_id: String, p_kind: String, p_map: Dictionary, p_mods: D
 	mods = p_mods
 	is_revisit = p_revisit
 	headless_mode = p_headless
+	if sfx == null:
+		sfx = SfxSynthScript.new()
+		add_child(sfx)
+	sfx.headless_mode = headless_mode
 	_build_environment()
 	_spawn_player()
 	_setup_hazards()
@@ -76,10 +91,11 @@ func setup_stage(p_node_id: String, p_kind: String, p_map: Dictionary, p_mods: D
 func _build_environment() -> void:
 	if camera != null:
 		return
-	var light := DirectionalLight3D.new()
-	light.rotation_degrees = Vector3(-52.0, 28.0, 0.0)
-	light.shadow_enabled = not headless_mode
-	add_child(light)
+	_main_light = DirectionalLight3D.new()
+	_main_light.rotation_degrees = Vector3(-52.0, 28.0, 0.0)
+	low_quality_mode = GraphicsSettings.low_quality
+	_main_light.shadow_enabled = (not headless_mode) and (not low_quality_mode)
+	add_child(_main_light)
 
 	camera = Camera3D.new()
 	camera.position = Vector3(0.0, 13.5, 17.0)
@@ -87,14 +103,18 @@ func _build_environment() -> void:
 	camera.fov = 50.0
 	add_child(camera)
 
-	var floor_mesh := MeshInstance3D.new()
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(ARENA_HALF * 2.0, ARENA_HALF * 2.0)
-	floor_mesh.mesh = plane
-	var fmat := StandardMaterial3D.new()
-	fmat.albedo_color = Color(0.10, 0.13, 0.20, 1.0)
-	floor_mesh.material_override = fmat
-	add_child(floor_mesh)
+	var deck: Node3D = ModelLoader.instantiate_glb("res://assets/models/arena_deck.glb")
+	if deck != null:
+		add_child(deck)
+	else:
+		var floor_mesh := MeshInstance3D.new()
+		var plane := PlaneMesh.new()
+		plane.size = Vector2(ARENA_HALF * 2.0, ARENA_HALF * 2.0)
+		floor_mesh.mesh = plane
+		var fmat := StandardMaterial3D.new()
+		fmat.albedo_color = Color(0.10, 0.13, 0.20, 1.0)
+		floor_mesh.material_override = fmat
+		add_child(floor_mesh)
 
 	var safe_ring := MeshInstance3D.new()
 	var torus := TorusMesh.new()
@@ -152,17 +172,53 @@ func spawn_solar_flare(center: Vector3, r: float = 4.2) -> Node3D:
 	return flare
 
 
+func spawn_unstable_orbit(center: Vector3, r: float = 3.4) -> Node3D:
+	var pos := _clamp_outside_safe_zone(center, r)
+	var orbit: Node3D = UnstableOrbitScript.new()
+	add_child(orbit)
+	orbit.setup(pos, r, float(mods.get("env_damage_mult", 0.0)), self)
+	return orbit
+
+
+func spawn_blockade_trap(center: Vector3, radius: float, duration: float, slow_ratio: float) -> Node3D:
+	var root := Node3D.new()
+	root.position = Vector3(center.x, 0.03, center.z)
+	var mesh := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = radius
+	cyl.bottom_radius = radius
+	cyl.height = 0.04
+	mesh.mesh = cyl
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(0.62, 0.85, 1.0, 0.34)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mesh.material_override = mat
+	root.add_child(mesh)
+	add_child(root)
+	_blockade_traps.append({"node": root, "pos": Vector3(center.x, 0.0, center.z), "radius": radius, "timer": duration, "slow": slow_ratio})
+	return root
+
+
+func play_sfx(tag: String, vol_db: float = -9.0) -> void:
+	if sfx != null and sfx.has_method("play_sfx"):
+		sfx.play_sfx(tag, vol_db)
+
+
 func _clamp_outside_safe_zone(center: Vector3, hazard_radius: float) -> Vector3:
-	var flat := Vector2(center.x - SAFE_ZONE_POS.x, center.z - SAFE_ZONE_POS.z)
+	var limit := ARENA_HALF - 2.0
+	var upper := Vector2(limit, limit)
+	var lower := -upper
+	var anchor := Vector2(SAFE_ZONE_POS.x, SAFE_ZONE_POS.z)
+	var target := Vector2(center.x, center.z).clamp(lower, upper)
 	var min_dist := SAFE_ZONE_RADIUS + hazard_radius + 0.8
-	if flat.length() < min_dist:
-		var dir := flat.normalized() if flat.length() > 0.05 else Vector2(0.0, -1.0)
-		flat = dir * min_dist
-	return Vector3(
-		clampf(SAFE_ZONE_POS.x + flat.x, -ARENA_HALF + 2.0, ARENA_HALF - 2.0),
-		0.0,
-		clampf(SAFE_ZONE_POS.z + flat.y, -ARENA_HALF + 2.0, ARENA_HALF - 2.0)
-	)
+	var offset := target - anchor
+	if offset.length() < min_dist:
+		var away := offset.normalized() if offset.length() > 0.05 else Vector2.UP
+		target = (anchor + away * min_dist).clamp(lower, upper)
+		if target.distance_to(anchor) < min_dist - 0.001:
+			target = anchor + Vector2.UP * min_dist
+	return Vector3(target.x, 0.0, target.y)
 
 
 func _spawn_next_wave() -> void:
@@ -189,12 +245,17 @@ func spawn_enemy(kind: String, pos: Vector3, strength_pct: int = 100, affixes: A
 	enemy.global_position = pos
 	enemy.configure(kind, strength_pct, affixes, self, boss_id)
 	enemy.killed.connect(_on_enemy_killed)
+	if enemy.is_boss and enemy.has_signal("boss_attack_telegraphed"):
+		enemy.boss_attack_telegraphed.connect(func(pattern: String, dir: Vector3, seconds: float): _spawn_boss_telegraph(enemy, pattern, dir, seconds))
+		enemy.boss_attack_fired.connect(func(): _clear_boss_telegraph(enemy))
 	_enemies.append(enemy)
 	return enemy
 
 
 func _on_enemy_killed(enemy: Node3D, _by_hazard: bool) -> void:
 	_enemies.erase(enemy)
+	if enemy.is_boss:
+		_clear_boss_telegraph(enemy)
 	if is_instance_valid(player) and player.has_method("on_enemy_killed"):
 		player.on_enemy_killed()
 	add_trauma(0.18)
@@ -217,7 +278,7 @@ func get_player() -> Node3D:
 func get_living_enemies() -> Array[Node3D]:
 	var alive: Array[Node3D] = []
 	for e in _enemies:
-		if is_instance_valid(e) and not bool(e.get("is_dead")):
+		if is_instance_valid(e) and not e.is_queued_for_deletion() and not bool(e.get("is_dead")):
 			alive.append(e)
 	return alive
 
@@ -237,6 +298,7 @@ func get_enemy_projectiles() -> Array[Node3D]:
 
 
 func trigger_gravity_wave() -> void:
+	play_sfx("gravity_wave", -9.0)
 	_gravity_wave_active = true
 	_gravity_wave_radius = 0.8
 	_gravity_wave_hit.clear()
@@ -258,10 +320,18 @@ func trigger_gravity_wave() -> void:
 
 
 func get_enemy_speed_multiplier_at(pos: Vector3, p_is_boss: bool) -> float:
+	var mult: float = 1.0
 	for domain in _dark_domains:
 		if is_instance_valid(domain) and domain.has_method("contains_point_xz") and domain.contains_point_xz(pos):
-			return 0.60 if p_is_boss else 0.20
-	return 1.0
+			mult *= (0.60 if p_is_boss else 0.20)
+			break
+	for trap in _blockade_traps:
+		var tpos: Vector3 = trap["pos"]
+		var d: float = Vector2(pos.x - tpos.x, pos.z - tpos.z).length()
+		if d <= float(trap["radius"]):
+			mult *= (1.0 - float(trap["slow"]) * (0.5 if p_is_boss else 1.0))
+			break
+	return mult
 
 
 func is_aligned_with_gravity_wave(_pos: Vector3, dash_dir: Vector3) -> bool:
@@ -298,24 +368,103 @@ func trigger_hit_stop(duration: float = 0.05, slow: float = 0.06) -> void:
 
 
 func spawn_chain_arc(from_pos: Vector3, to_pos: Vector3) -> void:
-	if headless_mode:
+	spawn_beam_fx(from_pos, to_pos, Color(0.35, 0.95, 1.0, 0.9), 0.08, 0.14)
+
+
+func set_low_quality(enabled: bool) -> void:
+	low_quality_mode = enabled
+	if _main_light != null:
+		_main_light.shadow_enabled = (not headless_mode) and (not enabled)
+
+
+func spawn_beam_fx(from_pos: Vector3, to_pos: Vector3, color: Color = Color(0.35, 0.95, 1.0, 0.9), width: float = 0.08, duration: float = 0.14) -> void:
+	if headless_mode or not is_inside_tree():
 		return
+	var eff_dur: float = duration * (0.5 if low_quality_mode else 1.0)
 	var beam := MeshInstance3D.new()
 	var box := BoxMesh.new()
 	var dist := from_pos.distance_to(to_pos)
-	box.size = Vector3(0.08, 0.08, maxf(dist, 0.1))
+	box.size = Vector3(width, width, maxf(dist, 0.1))
 	beam.mesh = box
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(0.35, 0.95, 1.0, 0.9)
+	mat.albedo_color = color
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	beam.material_override = mat
 	add_child(beam)
 	beam.global_position = (from_pos + to_pos) * 0.5
-	beam.look_at(to_pos, Vector3.UP)
-	get_tree().create_timer(0.14).timeout.connect(func():
+	if dist > 0.05:
+		beam.look_at(to_pos, Vector3.UP)
+	get_tree().create_timer(eff_dur).timeout.connect(func():
 		if is_instance_valid(beam):
 			beam.queue_free()
 	)
+
+
+func get_active_telegraph_count() -> int:
+	return _active_telegraphs.size()
+
+
+func _spawn_boss_telegraph(boss: Node3D, pattern: String, dir: Vector3, _seconds: float) -> void:
+	_clear_boss_telegraph(boss)
+	play_sfx("boss_warn", -9.0)
+	var root := Node3D.new()
+	root.position = Vector3(0.0, 0.04, 0.0)
+	var attack: Dictionary = BossAI.ATTACKS.get(pattern, {"orbs": 6, "arc": 360.0})
+	var arc_deg: float = float(attack.get("arc", 360.0))
+	var orbs: int = int(attack.get("orbs", 6))
+	var offset_deg: float = float(attack.get("offset", 0.0))
+	var aim: Vector3 = Vector3(dir.x, 0.0, dir.z).normalized()
+	if aim.length() < 0.01:
+		aim = Vector3.FORWARD
+	aim = aim.rotated(Vector3.UP, deg_to_rad(offset_deg))
+
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(1.0, 0.24, 0.12, 0.45)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+
+	boss.add_child(root)
+	if pattern == "charge":
+		var lane := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(1.8, 0.04, 11.0)
+		lane.mesh = box
+		lane.material_override = mat
+		lane.position = aim * 5.5
+		root.add_child(lane)
+		lane.look_at(root.global_position + lane.position + aim, Vector3.UP)
+	elif is_equal_approx(arc_deg, 360.0):
+		var ring := MeshInstance3D.new()
+		var torus := TorusMesh.new()
+		torus.inner_radius = 4.6
+		torus.outer_radius = 5.0
+		ring.mesh = torus
+		ring.material_override = mat
+		root.add_child(ring)
+	else:
+		var arc_rad: float = deg_to_rad(arc_deg)
+		var divisor: float = float(maxi(1, orbs - 1))
+		for i in orbs:
+			var strip_dir: Vector3 = aim.rotated(Vector3.UP, -arc_rad * 0.5 + arc_rad * float(i) / divisor)
+			var strip := MeshInstance3D.new()
+			var box := BoxMesh.new()
+			box.size = Vector3(0.32, 0.04, 9.0)
+			strip.mesh = box
+			strip.material_override = mat
+			strip.position = strip_dir * 4.5
+			root.add_child(strip)
+			strip.look_at(root.global_position + strip.position + strip_dir, Vector3.UP)
+
+	_active_telegraphs[boss.get_instance_id()] = root
+
+
+func _clear_boss_telegraph(boss: Node3D) -> void:
+	var id := boss.get_instance_id()
+	var warning: Node3D = _active_telegraphs.get(id)
+	if is_instance_valid(warning):
+		warning.queue_free()
+	_active_telegraphs.erase(id)
 
 
 func spawn_quest_material_if_needed(run_state: Dictionary) -> void:
@@ -339,16 +488,20 @@ func spawn_quest_material_if_needed(run_state: Dictionary) -> void:
 
 func _create_sample_pickup() -> void:
 	_sample_pickup = Node3D.new()
-	_sample_pickup.position = Vector3(0.0, 0.6, 0.0)
-	var mesh := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3(0.7, 0.7, 0.7)
-	mesh.mesh = box
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(0.2, 1.0, 0.85, 1.0)
-	mesh.material_override = mat
-	_sample_pickup.add_child(mesh)
+	_sample_pickup.position = Vector3(0.0, 0.2, 0.0)
+	var sample_glb: Node3D = ModelLoader.instantiate_glb("res://assets/models/prop_curvature_sample.glb")
+	if sample_glb != null:
+		_sample_pickup.add_child(sample_glb)
+	else:
+		var mesh := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(0.7, 0.7, 0.7)
+		mesh.mesh = box
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_color = Color(0.2, 1.0, 0.85, 1.0)
+		mesh.material_override = mat
+		_sample_pickup.add_child(mesh)
 	var lbl := Label3D.new()
 	lbl.position = Vector3(0.0, 1.1, 0.0)
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -388,6 +541,20 @@ func _physics_process(delta: float) -> void:
 			if _wave_timer <= 0.0:
 				_wave_timer = 5.5
 				trigger_gravity_wave()
+		if "unstable_orbit" in affixes:
+			_orbit_timer -= delta
+			if _orbit_timer <= 0.0:
+				_orbit_timer = 4.2
+				var target_pos := player.global_position if is_instance_valid(player) else Vector3(0, 0, -4)
+				spawn_unstable_orbit(target_pos + Vector3(1.8, 0.0, -1.5), 3.4)
+
+	for i in range(_blockade_traps.size() - 1, -1, -1):
+		_blockade_traps[i]["timer"] = float(_blockade_traps[i]["timer"]) - delta
+		if float(_blockade_traps[i]["timer"]) <= 0.0:
+			var n: Node3D = _blockade_traps[i]["node"]
+			if is_instance_valid(n):
+				n.queue_free()
+			_blockade_traps.remove_at(i)
 
 	if _gravity_wave_active:
 		_gravity_wave_radius += 11.0 * delta
@@ -404,6 +571,8 @@ func _physics_process(delta: float) -> void:
 				var outward := flat.normalized() if flat.length() > 0.05 else Vector3.FORWARD
 				if enemy.has_method("apply_knockback"):
 					enemy.apply_knockback(outward * 8.0)
+				if enemy.has_method("interrupt_cast"):
+					enemy.interrupt_cast(0.8)
 				if absf(enemy.global_position.x) >= ARENA_HALF - 0.6 or absf(enemy.global_position.z) >= ARENA_HALF - 0.6:
 					if enemy.has_method("take_damage"):
 						enemy.take_damage(18.0, Vector3.ZERO, true)
