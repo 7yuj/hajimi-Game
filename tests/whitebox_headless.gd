@@ -35,10 +35,237 @@ func _run_all() -> void:
 	await _test_review_regressions()
 	await _test_step3a_weapons_hazards_and_ui()
 	await _test_step3b_glb_pipeline_and_perf_ui()
+	await _test_v2_first_chapter_arenas()
+	await _test_v2_second_chapter_arenas()
 
 	print("Whitebox headless: %d checks, %d failures" % [_checks, _failures])
 	_temp = null
 	get_tree().quit(0 if _failures == 0 else 1)
+
+
+func _test_v2_first_chapter_arenas() -> void:
+	var first := ArenaScene.instantiate()
+	get_tree().root.add_child(first)
+	first.setup_stage("battle_1", "battle", {"chapter": 1}, {}, true, true)
+	_expect(first.get_node_or_null("ShadowRecoveryYard") != null, "chapter I battle 1 loads I-01")
+	first.queue_free()
+	await get_tree().process_frame
+
+	var coolant := ArenaScene.instantiate()
+	get_tree().root.add_child(coolant)
+	coolant.setup_stage("battle_2", "battle", {"chapter": 1}, {}, false, true)
+	var model := coolant.get_node_or_null("CoolantConcourse")
+	_expect(model != null, "chapter I battle 2 loads I-02")
+	_expect(model != null and model.find_child("I02_TrenchAndCrossings", true, false) != null,
+		"I-02 runtime mesh contains the trench crossings")
+	_expect(coolant.get_living_enemies().size() == 3, "I-02 uses original combat wave")
+	var player: CharacterBody3D = coolant.get_player()
+	_expect(player.global_position.is_equal_approx(coolant.SAFE_ZONE_POS), "I-02 keeps the safe spawn")
+	coolant.set_physics_process(false)
+	for enemy in coolant.get_living_enemies():
+		enemy.queue_free()
+	await get_tree().process_frame
+	InputRouter.set_touch_preview(true)
+	for z in [-8.1, -4.0, 0.0, 4.0, 8.1]:
+		player.global_position = Vector3(-4.5, 0.0, z)
+		InputRouter.touch_move_vector = Vector2.RIGHT
+		for i in 95:
+			await get_tree().physics_frame
+		_expect(player.global_position.x > 2.45 and is_zero_approx(player.global_position.y),
+			"I-02 flooring at z=%s connects the two lanes" % z)
+	InputRouter.set_touch_preview(false)
+	coolant.queue_free()
+	await get_tree().process_frame
+
+	var phased := ArenaScene.instantiate()
+	get_tree().root.add_child(phased)
+	phased.setup_stage("elite_1", "elite", {"chapter": 1}, {}, false, true)
+	_expect(phased.get_node_or_null("PhasedArrayPlatform") != null, "chapter I elite 1 loads I-03")
+	_expect(phased.get_living_enemies().size() == 3, "I-03 uses original elite encounter")
+	var elite_player: CharacterBody3D = phased.get_player()
+	_expect(elite_player.global_position.is_equal_approx(phased.SAFE_ZONE_POS), "I-03 keeps the safe spawn")
+	phased.set_physics_process(false)
+	for enemy in phased.get_living_enemies():
+		enemy.queue_free()
+	await get_tree().process_frame
+	InputRouter.set_touch_preview(true)
+	for approach: Vector2 in [Vector2(-8.0, 5.5), Vector2(8.0, 5.5), Vector2(0, -10.8)]:
+		elite_player.global_position = Vector3(approach.x, 0.0, approach.y)
+		InputRouter.touch_move_vector = -approach.normalized()
+		for frame in 72:
+			await get_tree().physics_frame
+		_expect(elite_player.global_position.length() < 2.0, "I-03 approach %s reaches center" % approach)
+	InputRouter.set_touch_preview(false)
+	phased.queue_free()
+	await get_tree().process_frame
+
+	var airlock := ArenaScene.instantiate()
+	get_tree().root.add_child(airlock)
+	airlock.setup_stage("boss", "boss", {"chapter": 1}, {}, false, true)
+	var airlock_model := airlock.get_node_or_null("ShelterAirlockRing")
+	_expect(airlock_model != null and airlock_model.find_child("I04_RadialLockRods", true, false) != null,
+		"chapter I Boss loads I-04 and its radial lock rods")
+	var boss_wave: Array[Node3D] = airlock.get_living_enemies()
+	_expect(boss_wave.size() == 3 and boss_wave[0].boss_ai != null
+		and boss_wave[0].boss_ai.id == "shelter_guardian", "I-04 keeps the chapter I Boss encounter")
+	await _check_arena_routes(airlock, Vector2.ZERO,
+		[Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN], 10.5, "I-04 radial lanes")
+	airlock.queue_free()
+	await get_tree().process_frame
+
+	for entry in [["battle_3", "ShadowRecoveryYard"], ["battle_4", "CoolantConcourse"]]:
+		var revisit := ArenaScene.instantiate()
+		get_tree().root.add_child(revisit)
+		revisit.setup_stage(entry[0], "battle", {"chapter": 1}, {}, true, true)
+		_expect(revisit.get_node_or_null(entry[1]) != null, "chapter I %s reuses its stable arena" % entry[0])
+		revisit.queue_free()
+		await get_tree().process_frame
+
+	for location in [["battle_2", "battle", 2], ["elite_1", "elite", 2], ["boss", "boss", 2]]:
+		var fallback := ArenaScene.instantiate()
+		get_tree().root.add_child(fallback)
+		fallback.setup_stage(location[0], location[1], {"chapter": location[2]}, {}, true, true)
+		_expect(fallback.get_node_or_null("CoolantConcourse") == null
+			and fallback.get_node_or_null("ShadowRecoveryYard") == null
+			and fallback.get_node_or_null("PhasedArrayPlatform") == null
+			and fallback.get_node_or_null("ShelterAirlockRing") == null,
+			"chapter II does not use chapter I arenas")
+		fallback.queue_free()
+		await get_tree().process_frame
+
+
+func _check_arena_routes(arena: Node3D, start: Vector2, routes: Array[Vector2],
+		distance: float, description: String) -> void:
+	var player: CharacterBody3D = arena.get_player()
+	_expect(player.global_position.is_equal_approx(arena.SAFE_ZONE_POS), "%s keeps the safe spawn" % description)
+	arena.set_physics_process(false)
+	for enemy in arena.get_living_enemies():
+		enemy.queue_free()
+	await get_tree().process_frame
+	InputRouter.set_touch_preview(true)
+	for route in routes:
+		player.global_position = Vector3(start.x, 0.0, start.y)
+		InputRouter.touch_move_vector = route
+		for frame in 102:
+			await get_tree().physics_frame
+		var end := Vector2(player.global_position.x, player.global_position.z)
+		_expect((end - start).dot(route) > distance and is_zero_approx(player.global_position.y),
+			"%s: direction %s stays level and connected" % [description, route])
+	InputRouter.set_touch_preview(false)
+
+
+func _test_v2_second_chapter_arenas() -> void:
+	var hall := ArenaScene.instantiate()
+	get_tree().root.add_child(hall)
+	hall.setup_stage("battle_1", "battle", {"chapter": 2}, {}, false, true)
+	var model := hall.get_node_or_null("RelayMaintenanceHall")
+	_expect(model != null and model.find_child("II01_ThreeShortBridges", true, false) != null,
+		"chapter II battle 1 loads II-01 and its three bridges")
+	_expect(hall.get_living_enemies().size() == 3, "II-01 keeps the chapter II encounter")
+	var player: CharacterBody3D = hall.get_player()
+	_expect(player.global_position.is_equal_approx(hall.SAFE_ZONE_POS), "II-01 keeps the safe spawn")
+	hall.set_physics_process(false)
+	for enemy in hall.get_living_enemies():
+		enemy.queue_free()
+	await get_tree().process_frame
+	InputRouter.set_touch_preview(true)
+	for x in [-7.9, -3.95, 0.0, 3.95, 7.9]:
+		player.position = Vector3(x, 0, 4.0)
+		InputRouter.touch_move_vector = Vector2.UP
+		for frame in 70:
+			await get_tree().physics_frame
+		_expect(player.position.z < -3.5 and is_zero_approx(player.position.y),
+			"II-01 crossing at x=%s links both platforms" % x)
+	InputRouter.set_touch_preview(false)
+	hall.queue_free()
+	await get_tree().process_frame
+
+	var revisit := ArenaScene.instantiate()
+	get_tree().root.add_child(revisit)
+	revisit.setup_stage("battle_3", "battle", {"chapter": 2}, {}, true, true)
+	_expect(revisit.get_node_or_null("RelayMaintenanceHall") != null, "chapter II battle 3 reuses II-01")
+	revisit.queue_free()
+	await get_tree().process_frame
+
+	var sampling := ArenaScene.instantiate()
+	get_tree().root.add_child(sampling)
+	sampling.setup_stage("battle_2", "battle", {"chapter": 2}, {}, false, true)
+	var arc_model := sampling.get_node_or_null("WakeSamplingPlatform")
+	_expect(arc_model != null and arc_model.find_child("II02_ArcSamplingTracks", true, false) != null,
+		"chapter II battle 2 loads II-02 and its curved tracks")
+	_expect(sampling.get_living_enemies().size() == 3, "II-02 keeps the chapter II encounter")
+	await _check_arena_routes(sampling, Vector2(0.0, 4.0), [Vector2.LEFT, Vector2.RIGHT], 10.0,
+		"II-02 lateral routes")
+	sampling.queue_free()
+	await get_tree().process_frame
+
+	var sampling_revisit := ArenaScene.instantiate()
+	get_tree().root.add_child(sampling_revisit)
+	sampling_revisit.setup_stage("battle_4", "battle", {"chapter": 2}, {}, true, true)
+	_expect(sampling_revisit.get_node_or_null("WakeSamplingPlatform") != null, "chapter II battle 4 reuses II-02")
+	sampling_revisit.queue_free()
+	await get_tree().process_frame
+
+	var core := ArenaScene.instantiate()
+	get_tree().root.add_child(core)
+	core.setup_stage("elite_1", "elite", {"chapter": 2}, {}, false, true)
+	var core_model := core.get_node_or_null("OscillationCore")
+	_expect(core_model != null and core_model.find_child("II03_TwinCoilWindings", true, false) != null,
+		"chapter II elite 1 loads II-03 and its twin coils")
+	_expect(core.get_living_enemies().size() == 3, "II-03 keeps the chapter II elite encounter")
+	core.trigger_gravity_wave()
+	_expect(core._gravity_wave_active, "II-03 supports the gravity-wave telegraph")
+	await _check_arena_routes(core, Vector2(0.0, -1.6),
+		[Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT], 10.0, "II-03 relief corridor and crossings")
+	core.queue_free()
+	await get_tree().process_frame
+
+	var broadcast := ArenaScene.instantiate()
+	get_tree().root.add_child(broadcast)
+	broadcast.setup_stage("boss", "boss", {"chapter": 2}, {}, false, true)
+	var antenna := broadcast.get_node_or_null("BroadcastAntennaArray")
+	_expect(antenna != null and antenna.find_child("II04_MainReflectorBackframe", true, false) != null,
+		"chapter II Boss loads II-04 and the main reflector backframe")
+	var boss_wave: Array[Node3D] = broadcast.get_living_enemies()
+	var boss: Node3D = boss_wave[0] if not boss_wave.is_empty() else null
+	_expect(boss_wave.size() == 3 and boss != null and boss.boss_ai != null
+		and boss.boss_ai.id == "broadcast_warden", "II-04 keeps the chapter II Boss encounter")
+	if boss != null:
+		boss.boss_attack_telegraphed.emit("broadcast_fan", Vector3.BACK, 0.62)
+	_expect(broadcast.get_active_telegraph_count() == 1, "II-04 displays the Boss fan warning")
+	var edge_player: CharacterBody3D = broadcast.get_player()
+	_expect(edge_player.position.is_equal_approx(broadcast.SAFE_ZONE_POS), "II-04 keeps the safe spawn")
+	broadcast.set_physics_process(false)
+	for enemy in boss_wave:
+		enemy.queue_free()
+	await get_tree().process_frame
+	InputRouter.set_touch_preview(true)
+	edge_player.position = Vector3(-11.8, 0.0, -11.8)
+	for route: Vector2 in [Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT, Vector2.UP]:
+		var origin := Vector2(edge_player.position.x, edge_player.position.z)
+		var endpoint := Vector2(11.8 * route.x, origin.y) if route.x != 0.0 else Vector2(origin.x, 11.8 * route.y)
+		InputRouter.touch_move_vector = route
+		for frame in 180:
+			if Vector2(edge_player.position.x, edge_player.position.z).distance_to(endpoint) < 0.22:
+				break
+			await get_tree().physics_frame
+		_expect(Vector2(edge_player.position.x, edge_player.position.z).distance_to(endpoint) < 0.22
+			and is_zero_approx(edge_player.position.y), "II-04 perimeter stays connected toward %s" % route)
+	InputRouter.set_touch_preview(false)
+	broadcast.queue_free()
+	await get_tree().process_frame
+
+	for location in [["battle_3", "battle"], ["battle_4", "battle"], ["elite_1", "elite"], ["boss", "boss"]]:
+		var third_chapter := ArenaScene.instantiate()
+		get_tree().root.add_child(third_chapter)
+		third_chapter.setup_stage(location[0], location[1], {"chapter": 3}, {}, true, true)
+		_expect(third_chapter.get_node_or_null("RelayMaintenanceHall") == null
+			and third_chapter.get_node_or_null("WakeSamplingPlatform") == null
+			and third_chapter.get_node_or_null("OscillationCore") == null
+			and third_chapter.get_node_or_null("BroadcastAntennaArray") == null,
+			"chapter III %s stays on the original arena" % location[0])
+		third_chapter.queue_free()
+		await get_tree().process_frame
 
 
 func _test_main_and_run_flow() -> void:
@@ -588,6 +815,16 @@ func _test_step3b_glb_pipeline_and_perf_ui() -> void:
 	arena.set_low_quality(true)
 	var flare: Node3D = arena.spawn_solar_flare(Vector3(0.0, 0.0, -4.0), 4.0)
 	_expect(not arena._main_light.shadow_enabled and flare.visible, "low quality disables shadows while keeping ground hazard warnings visible")
+	arena.trigger_gravity_wave()
+	var warning := flare.find_children("*", "Label3D", false, false)[0] as Label3D
+	var anchor := arena.get_node("SafeAnchorLabel") as Label3D
+	var wave_mat: Material = arena._gravity_wave_mesh.material_override
+	_expect(warning.render_priority > warning.outline_render_priority
+		and warning.outline_render_priority > wave_mat.render_priority,
+		"flare text and outline render over the translucent gravity wave in low quality")
+	_expect(anchor.render_priority > anchor.outline_render_priority
+		and anchor.outline_render_priority > wave_mat.render_priority,
+		"safe anchor text and outline render over translucent ground effects in low quality")
 	arena.queue_free()
 	await get_tree().process_frame
 

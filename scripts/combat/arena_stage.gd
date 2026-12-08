@@ -1,5 +1,5 @@
 extends Node3D
-## 3D 白盒战斗场：管理玩家、波次刷怪、耀斑/黑域/引力波机关、保底安全区、相机震屏/顿帧与曲率样本拾取。
+## 3D 战斗场：加载场地并管理玩家、敌人波次、环境机关、安全区与曲率样本。
 
 signal combat_won(node_id: String)
 signal player_defeated
@@ -103,7 +103,57 @@ func _build_environment() -> void:
 	camera.fov = 50.0
 	add_child(camera)
 
-	var deck: Node3D = ModelLoader.instantiate_glb("res://assets/models/arena_deck.glb")
+	var deck: Node3D
+	var chapter := int(map_data.get("chapter", 1))
+	if chapter == 1 and node_kind == "battle":
+		match node_id:
+			"battle_1", "battle_3":
+				deck = ModelLoader.instantiate_glb("res://assets/models/i01_shadow_recovery.glb")
+				if deck != null:
+					deck.name = "ShadowRecoveryYard"
+					_add_shadow_recovery_lighting()
+			"battle_2", "battle_4":
+				deck = ModelLoader.instantiate_glb("res://assets/models/i02_coolant_concourse.glb")
+				if deck != null:
+					deck.name = "CoolantConcourse"
+					_add_coolant_concourse_lighting()
+	elif chapter == 1 and node_kind == "elite" and node_id == "elite_1":
+		deck = ModelLoader.instantiate_glb("res://assets/models/i03_phased_array.glb")
+		if deck != null:
+			deck.name = "PhasedArrayPlatform"
+			_add_phased_array_lighting()
+	elif chapter == 1 and node_kind == "boss" and node_id == "boss":
+		deck = ModelLoader.instantiate_glb("res://assets/models/i04_airlock_ring.glb")
+		if deck != null:
+			deck.name = "ShelterAirlockRing"
+			_add_arena_lighting(Vector3(-49.0, -120.0, 0.0), Color(1.0, 0.87, 0.71), 1.36,
+				Color(0.030, 0.039, 0.063), Color(0.58, 0.66, 0.78), 0.79)
+	elif chapter == 2 and node_kind == "battle" and node_id in ["battle_1", "battle_3"]:
+		deck = ModelLoader.instantiate_glb("res://assets/models/ii01_relay_maintenance.glb")
+		if deck != null:
+			deck.name = "RelayMaintenanceHall"
+			_add_arena_lighting(Vector3(-46.0, -136.0, 0.0), Color(0.76, 0.95, 1.0), 1.44,
+				Color(0.025, 0.049, 0.064), Color(0.55, 0.72, 0.79), 0.89)
+	elif chapter == 2 and node_kind == "battle" and node_id in ["battle_2", "battle_4"]:
+		deck = ModelLoader.instantiate_glb("res://assets/models/ii02_wake_sampling.glb")
+		if deck != null:
+			deck.name = "WakeSamplingPlatform"
+			_add_arena_lighting(Vector3(-54.0, -118.0, 0.0), Color(0.80, 0.88, 1.0), 1.42,
+				Color(0.024, 0.039, 0.071), Color(0.52, 0.61, 0.85), 0.87)
+	elif chapter == 2 and node_kind == "elite" and node_id == "elite_1":
+		deck = ModelLoader.instantiate_glb("res://assets/models/ii03_oscillation_core.glb")
+		if deck != null:
+			deck.name = "OscillationCore"
+			_add_arena_lighting(Vector3(-51.0, -135.0, 0.0), Color(0.96, 1.0, 0.89), 1.34,
+				Color(0.031, 0.048, 0.050), Color(0.55, 0.71, 0.71), 0.84)
+	elif chapter == 2 and node_kind == "boss" and node_id == "boss":
+		deck = ModelLoader.instantiate_glb("res://assets/models/ii04_broadcast_antenna.glb")
+		if deck != null:
+			deck.name = "BroadcastAntennaArray"
+			_add_arena_lighting(Vector3(-54.0, -125.0, 0.0), Color(0.84, 0.93, 1.0), 1.37,
+				Color(0.024, 0.039, 0.066), Color(0.56, 0.70, 0.83), 0.86)
+	if deck == null:
+		deck = ModelLoader.instantiate_glb("res://assets/models/arena_deck.glb")
 	if deck != null:
 		add_child(deck)
 	else:
@@ -130,12 +180,66 @@ func _build_environment() -> void:
 	add_child(safe_ring)
 
 	var safe_label := Label3D.new()
-	safe_label.position = SAFE_ZONE_POS + Vector3(0.0, 0.9, 0.0)
+	safe_label.name = "SafeAnchorLabel"
+	safe_label.position = SAFE_ZONE_POS + Vector3(0.0, 0.9, -1.7)
 	safe_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	safe_label.font_size = 34
+	safe_label.font_size = 52
+	safe_label.outline_size = 15
+	safe_label.outline_modulate = Color(0.023, 0.045, 0.036, 1.0)
+	safe_label.render_priority = 10
+	safe_label.outline_render_priority = 9
 	safe_label.modulate = Color(0.35, 0.95, 0.65, 1.0)
 	safe_label.text = "安全锚区"
 	add_child(safe_label)
+
+
+func _add_shadow_recovery_lighting() -> void:
+	_main_light.rotation_degrees = Vector3(-41.0, -136.0, 0.0)
+	_main_light.light_color = Color(1.0, 0.75, 0.51)
+	_main_light.light_energy = 1.46
+	_main_light.light_specular = 0.22
+	_main_light.directional_shadow_max_distance = 48.0
+	_add_space_environment(Color(0.035, 0.054, 0.089), Color(0.57, 0.66, 0.83), 0.66)
+
+
+func _add_coolant_concourse_lighting() -> void:
+	_main_light.rotation_degrees = Vector3(-49.0, -124.0, 0.0)
+	_main_light.light_color = Color(0.73, 0.89, 1.0)
+	_main_light.light_energy = 1.52
+	_main_light.light_specular = 0.18
+	_main_light.directional_shadow_max_distance = 48.0
+	_add_space_environment(Color(0.025, 0.042, 0.071), Color(0.55, 0.71, 0.86), 0.80)
+
+
+func _add_phased_array_lighting() -> void:
+	_main_light.rotation_degrees = Vector3(-57.0, -128.0, 0.0)
+	_main_light.light_color = Color(1.0, 0.87, 0.72)
+	_main_light.light_energy = 1.28
+	_main_light.light_specular = 0.13
+	_main_light.directional_shadow_max_distance = 48.0
+	_add_space_environment(Color(0.047, 0.038, 0.066), Color(0.60, 0.61, 0.78), 0.78)
+
+
+func _add_arena_lighting(angle: Vector3, light_color: Color, light_intensity: float,
+		background: Color, ambient: Color, ambient_intensity: float) -> void:
+	_main_light.rotation_degrees = angle
+	_main_light.light_color = light_color
+	_main_light.light_energy = light_intensity
+	_main_light.light_specular = 0.13
+	_main_light.directional_shadow_max_distance = 48.0
+	_add_space_environment(background, ambient, ambient_intensity)
+
+
+func _add_space_environment(background: Color, ambient: Color, intensity: float) -> void:
+	var space := WorldEnvironment.new()
+	var look := Environment.new()
+	look.background_mode = Environment.BG_COLOR
+	look.background_color = background
+	look.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	look.ambient_light_color = ambient
+	look.ambient_light_energy = intensity
+	space.environment = look
+	add_child(space)
 
 
 func _spawn_player() -> void:
@@ -421,7 +525,7 @@ func _spawn_boss_telegraph(boss: Node3D, pattern: String, dir: Vector3, _seconds
 
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(1.0, 0.24, 0.12, 0.45)
+	mat.albedo_color = Color(1.0, 0.20, 0.13, 0.68)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 
 	boss.add_child(root)

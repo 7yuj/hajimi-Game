@@ -54,8 +54,13 @@ func _build_visuals() -> void:
 	_label = Label3D.new()
 	_label.position = Vector3(0.0, 1.2, 0.0)
 	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_label.font_size = 42
-	_label.modulate = Color(1.0, 0.78, 0.25, 1.0)
+	_label.font_size = 58
+	_label.outline_size = 15
+	_label.outline_modulate = Color(0.045, 0.022, 0.018, 1.0)
+	# Draw both passes after the translucent ground effects, even when the rings cross the text.
+	_label.render_priority = 20
+	_label.outline_render_priority = 19
+	_label.modulate = Color(1.0, 0.85, 0.42, 1.0)
 	_label.text = "⚠ 太阳耀斑 1.5s"
 	add_child(_label)
 
