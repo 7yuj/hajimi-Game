@@ -8,6 +8,7 @@ const Combat = preload("res://scripts/combat/combat_defs.gd")
 const Encounters = preload("res://scripts/combat/encounter_catalog.gd")
 const BossAI = preload("res://scripts/combat/boss_ai.gd")
 const Arena = preload("res://scenes/levels/arena_3d.tscn")
+const ModelLoader = preload("res://scripts/systems/model_loader.gd")
 
 var _checks := 0
 var _failures := 0
@@ -132,6 +133,8 @@ func _test_all_encounters() -> void:
 	for chapter in range(1, 4):
 		var map := Map.generate(Content, 41, chapter, Map.Tier.GOLD)
 		var chapter_count := 0
+		var chapter_models := {}
+		var transformation_count := 0
 		var expected_health_factor := float(map["enemy_strength_percent"]) / 100.0
 		expected_health_factor *= float(Encounters.affix_modifiers(map["enemy_affixes"])["health"])
 		for id in map["nodes"]:
@@ -149,11 +152,39 @@ func _test_all_encounters() -> void:
 			var completed: Array[String] = []
 			arena.combat_won.connect(func(node_id: String): completed.append(node_id))
 			arena.setup_stage(id, kind, map, mods, false, true)
+			if chapter == 1 and id == "battle_1":
+				var animator: AnimationPlayer = arena.get_player()._anim_player
+				for state in ["idle", "move", "dash"]:
+					var clip := ModelLoader.resolve_anim_name(animator, state)
+					var expected_loop := Animation.LOOP_NONE if state == "dash" else Animation.LOOP_LINEAR
+					_expect(clip != &"" and animator.get_animation(clip).loop_mode == expected_loop,
+						"Pioneer %s animation loop mode" % state)
 			for expected_wave in waves:
 				var live: Array[Node3D] = arena.get_living_enemies()
 				var spawned: Array[String] = []
 				for enemy in live:
 					spawned.append(enemy.archetype)
+					_expect(enemy._uses_chapter_model and enemy._visual_root != null,
+						"new enemy model loads for chapter %d:%s %s" % [chapter, id, enemy.archetype])
+					if enemy._uses_chapter_model:
+						var visual: Node3D = enemy._visual_root
+						chapter_models[visual.name] = true
+						_expect(not visual.find_children("*", "MeshInstance3D", true, false).is_empty(),
+							"enemy has visible mesh " + String(visual.name))
+					var collider := enemy.find_child("*", false, false) as CollisionShape3D
+					_expect(collider != null and is_equal_approx(collider.shape.radius, enemy.hit_radius),
+						"enemy retains combat hit radius")
+					if enemy._transform_clip != &"":
+						transformation_count += 1
+						var clip: StringName = enemy._transform_clip
+						var anim: AnimationPlayer = enemy._transform_player
+						enemy.take_damage(enemy.max_hp * 0.45 / enemy._damage_taken)
+						_expect(not anim.is_playing(), "transformation waits for half health")
+						enemy.take_damage(enemy.max_hp * 0.08 / enemy._damage_taken)
+						_expect(anim.current_animation == clip, "transformation plays at half health")
+						anim.advance(0.3)
+						enemy.take_damage(0.1)
+						_expect(anim.current_animation_position > 0.2, "subsequent damage does not restart transformation")
 					if enemy.is_boss:
 						_expect(enemy.boss_ai.id == Encounters.boss_id(chapter), "chapter Boss attached to arena")
 						_expect(is_equal_approx(enemy.max_hp, float(enemy.boss_ai.profile["hp"]) * expected_health_factor), "Boss receives quality and elite affixes")
@@ -167,6 +198,8 @@ func _test_all_encounters() -> void:
 			arena.queue_free()
 			await get_tree().process_frame
 		counts.append(chapter_count)
+		_expect(chapter_models.size() == 10, "all ten models spawn in chapter %d (found %d)" % [chapter, chapter_models.size()])
+		_expect(transformation_count == (2 if chapter == 1 else 0), "chapter %d transformation count" % chapter)
 	_expect(counts == [6, 6, 7] and distinct.size() == 19, "all 19 distinct chapter encounters")
 
 

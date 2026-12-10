@@ -10,6 +10,7 @@ const Encounters = preload("res://scripts/combat/encounter_catalog.gd")
 const BossAI = preload("res://scripts/combat/boss_ai.gd")
 const PlayerScene := preload("res://scenes/player/player_3d.tscn")
 const EnemyScene := preload("res://scenes/npcs/enemy_3d.tscn")
+const EnemyModels := preload("res://scripts/combat/enemy_models.gd")
 const SolarFlareScript := preload("res://scripts/combat/hazard_solar_flare.gd")
 const DarkDomainScript := preload("res://scripts/combat/hazard_dark_domain.gd")
 const UnstableOrbitScript := preload("res://scripts/combat/hazard_unstable_orbit.gd")
@@ -336,18 +337,32 @@ func _spawn_next_wave() -> void:
 		Vector3(6.0, 0.0, -5.0), Vector3(-4.5, 0.0, -2.5),
 		Vector3(4.5, 0.0, -2.5), Vector3(0.0, 0.0, -3.5),
 	]
+	if chapter == 3:
+		match node_id:
+			"battle_1", "battle_3":
+				positions[2] = Vector3(4.0, 0.0, -5.0)
+			"elite_1", "elite_2":
+				positions[1] = Vector3(-3.8, 0.0, -5.0)
+				positions[2] = Vector3(3.8, 0.0, -5.0)
+				positions[3] = Vector3(-2.0, 0.0, -2.0)
+			"boss":
+				positions[1] = Vector3(-7.1, 0.0, -4.7)
+				positions[2] = Vector3(3.6, 0.0, -5.0)
+				positions[3] = Vector3(7.8, 0.0, -3.0)
 	for index in wave.size():
 		var kind: String = wave[index]
 		var affixes: Array = enemy_affixes if kind in ["elite", "boss"] else []
 		var boss_id := Encounters.boss_id(chapter) if kind == "boss" else ""
-		spawn_enemy(kind, positions[index], strength_pct, affixes, boss_id)
+		var visual := EnemyModels.wave_variant(chapter, node_id, _wave_index - 1, index)
+		spawn_enemy(kind, positions[index], strength_pct, affixes, boss_id, visual)
 
 
-func spawn_enemy(kind: String, pos: Vector3, strength_pct: int = 100, affixes: Array = [], boss_id: String = "") -> Node3D:
+func spawn_enemy(kind: String, pos: Vector3, strength_pct: int = 100, affixes: Array = [],
+		boss_id: String = "", visual: Array = []) -> Node3D:
 	var enemy := EnemyScene.instantiate()
 	add_child(enemy)
 	enemy.global_position = pos
-	enemy.configure(kind, strength_pct, affixes, self, boss_id)
+	enemy.configure(kind, strength_pct, affixes, self, boss_id, int(map_data.get("chapter", 1)), visual)
 	enemy.killed.connect(_on_enemy_killed)
 	if enemy.is_boss and enemy.has_signal("boss_attack_telegraphed"):
 		enemy.boss_attack_telegraphed.connect(func(pattern: String, dir: Vector3, seconds: float): _spawn_boss_telegraph(enemy, pattern, dir, seconds))

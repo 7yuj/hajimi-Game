@@ -7,6 +7,7 @@ signal boss_attack_fired
 
 const Encounters = preload("res://scripts/combat/encounter_catalog.gd")
 const BossAI = preload("res://scripts/combat/boss_ai.gd")
+const EnemyModels = preload("res://scripts/combat/enemy_models.gd")
 const ModelLoader = preload("res://scripts/systems/model_loader.gd")
 const ProjectileScene := preload("res://scenes/weapons/projectile_3d.tscn")
 
@@ -38,13 +39,17 @@ var _external_velocity: Vector3 = Vector3.ZERO
 var _body_mesh: MeshInstance3D
 var _body_mat: StandardMaterial3D
 var _visual_root: Node3D = null
+var _uses_chapter_model := false
+var _transform_player: AnimationPlayer
+var _transform_clip: StringName
 var _telegraph_overlay: StandardMaterial3D = null
 var mark_timer: float = 0.0
 var _mark_ring: MeshInstance3D = null
 var _has_affixes: bool = false
 
 
-func configure(kind: String, strength_pct: int, affixes: Array, arena_node: Node, boss_id: String = "") -> void:
+func configure(kind: String, strength_pct: int, affixes: Array, arena_node: Node,
+		boss_id: String = "", chapter: int = 1, visual: Array = []) -> void:
 	archetype = kind
 	is_boss = kind == "boss"
 	arena = arena_node
@@ -102,10 +107,11 @@ func configure(kind: String, strength_pct: int, affixes: Array, arena_node: Node
 	hp = max_hp
 	is_dead = false
 	_has_affixes = not affixes.is_empty()
-	_build_visuals()
+	var resolved_boss_id := boss_ai.id if is_boss else ""
+	_build_visuals(EnemyModels.for_spawn(chapter, archetype, resolved_boss_id, visual))
 
 
-func _build_visuals() -> void:
+func _build_visuals(chapter_model: Array) -> void:
 	if _visual_root != null or _body_mesh != null:
 		return
 	var col := CollisionShape3D.new()
@@ -120,11 +126,21 @@ func _build_visuals() -> void:
 	_telegraph_overlay.albedo_color = Color(1.0, 0.22, 0.08, 0.62)
 	_telegraph_overlay.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 
-	var model_path: String = "res://assets/models/enemy_%s.glb" % archetype
-	if archetype == "boss":
-		var bid: String = boss_ai.id if boss_ai != null else "shelter_guardian"
-		model_path = "res://assets/models/boss_%s.glb" % bid
-	var glb_root: Node3D = ModelLoader.instantiate_glb(model_path)
+	var glb_root: Node3D
+	if not chapter_model.is_empty():
+		var chapter_path := EnemyModels.ASSET_PATH % [chapter_model[0], chapter_model[1]]
+		glb_root = ModelLoader.instantiate_glb(chapter_path)
+		if glb_root != null:
+			_uses_chapter_model = true
+			glb_root.name = chapter_path.get_file().get_basename()
+			glb_root.scale *= float(chapter_model[2])
+			_transform_player = ModelLoader.find_animation_player(glb_root)
+			_transform_clip = ModelLoader.resolve_anim_name(_transform_player, "transform")
+	if glb_root == null:
+		var model_path := "res://assets/models/enemy_%s.glb" % archetype
+		if is_boss:
+			model_path = "res://assets/models/boss_%s.glb" % boss_ai.id
+		glb_root = ModelLoader.instantiate_glb(model_path)
 	if glb_root != null:
 		_visual_root = glb_root
 		add_child(_visual_root)
@@ -169,6 +185,9 @@ func _physics_process(delta: float) -> void:
 	var dist := to_player.length()
 	var dir := to_player.normalized() if dist > 0.05 else Vector3.FORWARD
 
+	if _uses_chapter_model and dist > 0.05:
+		var facing := boss_ai.aim if is_boss and boss_ai._winding_up else dir
+		_visual_root.rotation.y = atan2(facing.x, facing.z)
 	if is_boss:
 		speed_mult = lerpf(1.0, speed_mult, boss_ai.control_scale("slow"))
 		_tick_boss(delta * speed_mult * _cadence_scale, dir)
@@ -335,6 +354,9 @@ func take_damage(amount: float, impulse: Vector3 = Vector3.ZERO, by_hazard: bool
 		_update_boss_resistance()
 	if impulse.length() > 0.01:
 		apply_knockback(impulse)
+	if hp > 0.0 and hp <= max_hp * 0.5 and _transform_clip != &"":
+		_transform_player.play(_transform_clip)
+		_transform_clip = &""
 	if hp <= 0.0:
 		is_dead = true
 		killed.emit(self, by_hazard)

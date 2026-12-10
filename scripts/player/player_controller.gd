@@ -85,6 +85,10 @@ func _build_visuals() -> void:
 	if glb_root != null:
 		_visual_pivot.add_child(glb_root)
 		_anim_player = ModelLoader.find_animation_player(glb_root)
+		for state in ["idle", "move"]:
+			var clip := ModelLoader.resolve_anim_name(_anim_player, state)
+			if clip != &"":
+				_anim_player.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
 		_play_anim("idle")
 		return
 
