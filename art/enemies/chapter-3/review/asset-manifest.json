@@ -1,0 +1,316 @@
+{
+  "rail-cleaver": {
+    "name": "RailCleaver",
+    "triangles": 6044,
+    "glb_surface_count": 13,
+    "mesh_parts": 3,
+    "bounds_m": [
+      1.59,
+      2.47,
+      1.2
+    ],
+    "clearance_m": 0.0,
+    "sockets": [
+      "Socket_DriveExhaust",
+      "Socket_ForwardSensor"
+    ],
+    "glb_bytes": 782672,
+    "textures": [
+      {
+        "bytes": 306780,
+        "sha256": "39e4c7b769019a300bf92eae9139e896d289e3bd8bea424109cc339be3faf2af"
+      },
+      {
+        "bytes": 4116,
+        "sha256": "7c5d563c93a1131b59cd5b05edf239f88b3774f3d1c14d77a5ed7b315c4827f2"
+      },
+      {
+        "bytes": 113264,
+        "sha256": "238a3631e61c8502ecc9237df1224bc858591e22952ca98867425a3739b55b1e"
+      }
+    ]
+  },
+  "edge-interceptor": {
+    "name": "EdgeInterceptor",
+    "triangles": 1684,
+    "glb_surface_count": 20,
+    "mesh_parts": 3,
+    "bounds_m": [
+      1.86,
+      2.19,
+      0.32
+    ],
+    "clearance_m": 0.235,
+    "sockets": [
+      "Socket_Optic",
+      "Socket_Thrust"
+    ],
+    "glb_bytes": 550068,
+    "textures": [
+      {
+        "bytes": 306780,
+        "sha256": "39e4c7b769019a300bf92eae9139e896d289e3bd8bea424109cc339be3faf2af"
+      },
+      {
+        "bytes": 4116,
+        "sha256": "7c5d563c93a1131b59cd5b05edf239f88b3774f3d1c14d77a5ed7b315c4827f2"
+      },
+      {
+        "bytes": 113264,
+        "sha256": "238a3631e61c8502ecc9237df1224bc858591e22952ca98867425a3739b55b1e"
+      }
+    ]
+  },
+  "beacon-sentry": {
+    "name": "BeaconSentry",
+    "triangles": 3704,
+    "glb_surface_count": 27,
+    "mesh_parts": 5,
+    "bounds_m": [
+      1.04,
+      0.93,
+      1.55
+    ],
+    "clearance_m": 0.0,
+    "sockets": [
+      "Socket_Scanner"
+    ],
+    "glb_bytes": 662984,
+    "textures": [
+      {
+        "bytes": 306780,
+        "sha256": "39e4c7b769019a300bf92eae9139e896d289e3bd8bea424109cc339be3faf2af"
+      },
+      {
+        "bytes": 4116,
+        "sha256": "7c5d563c93a1131b59cd5b05edf239f88b3774f3d1c14d77a5ed7b315c4827f2"
+      },
+      {
+        "bytes": 113264,
+        "sha256": "238a3631e61c8502ecc9237df1224bc858591e22952ca98867425a3739b55b1e"
+      }
+    ]
+  },
+  "fracture-mortar": {
+    "name": "FractureMortar",
+    "triangles": 5772,
+    "glb_surface_count": 27,
+    "mesh_parts": 6,
+    "bounds_m": [
+      1.68,
+      2.26,
+      1.28
+    ],
+    "clearance_m": 0.0,
+    "sockets": [
+      "Socket_Emitter_L",
+      "Socket_Emitter_R"
+    ],
+    "glb_bytes": 767300,
+    "textures": [
+      {
+        "bytes": 306780,
+        "sha256": "39e4c7b769019a300bf92eae9139e896d289e3bd8bea424109cc339be3faf2af"
+      },
+      {
+        "bytes": 4116,
+        "sha256": "7c5d563c93a1131b59cd5b05edf239f88b3774f3d1c14d77a5ed7b315c4827f2"
+      },
+      {
+        "bytes": 113264,
+        "sha256": "238a3631e61c8502ecc9237df1224bc858591e22952ca98867425a3739b55b1e"
+      }
+    ]
+  },
+  "null-bulwark": {
+    "name": "NullBulwark",
+    "triangles": 3056,
+    "glb_surface_count": 24,
+    "mesh_parts": 4,
+    "bounds_m": [
+      1.79,
+      1.9,
+      1.25
+    ],
+    "clearance_m": 0.0,
+    "sockets": [
+      "Socket_BarrierCenter"
+    ],
+    "glb_bytes": 628196,
+    "textures": [
+      {
+        "bytes": 306780,
+        "sha256": "39e4c7b769019a300bf92eae9139e896d289e3bd8bea424109cc339be3faf2af"
+      },
+      {
+        "bytes": 4116,
+        "sha256": "7c5d563c93a1131b59cd5b05edf239f88b3774f3d1c14d77a5ed7b315c4827f2"
+      },
+      {
+        "bytes": 113264,
+        "sha256": "238a3631e61c8502ecc9237df1224bc858591e22952ca98867425a3739b55b1e"
+      }
+    ]
+  },
+  "debris-weaver": {
+    "name": "DebrisWeaver",
+    "triangles": 5340,
+    "glb_surface_count": 47,
+    "mesh_parts": 13,
+    "bounds_m": [
+      1.51,
+      1.98,
+      1.0
+    ],
+    "clearance_m": 0.0,
+    "sockets": [
+      "Socket_ServiceBeam"
+    ],
+    "glb_bytes": 749732,
+    "textures": [
+      {
+        "bytes": 306780,
+        "sha256": "39e4c7b769019a300bf92eae9139e896d289e3bd8bea424109cc339be3faf2af"
+      },
+      {
+        "bytes": 4116,
+        "sha256": "7c5d563c93a1131b59cd5b05edf239f88b3774f3d1c14d77a5ed7b315c4827f2"
+      },
+      {
+        "bytes": 113264,
+        "sha256": "238a3631e61c8502ecc9237df1224bc858591e22952ca98867425a3739b55b1e"
+      }
+    ]
+  },
+  "phase-tuning-guard": {
+    "name": "PhaseTuningGuard",
+    "triangles": 2676,
+    "glb_surface_count": 13,
+    "mesh_parts": 2,
+    "bounds_m": [
+      1.98,
+      2.03,
+      2.58
+    ],
+    "clearance_m": 0.153,
+    "sockets": [
+      "Socket_PhaseCore"
+    ],
+    "glb_bytes": 610356,
+    "textures": [
+      {
+        "bytes": 306780,
+        "sha256": "39e4c7b769019a300bf92eae9139e896d289e3bd8bea424109cc339be3faf2af"
+      },
+      {
+        "bytes": 4116,
+        "sha256": "7c5d563c93a1131b59cd5b05edf239f88b3774f3d1c14d77a5ed7b315c4827f2"
+      },
+      {
+        "bytes": 113264,
+        "sha256": "238a3631e61c8502ecc9237df1224bc858591e22952ca98867425a3739b55b1e"
+      }
+    ]
+  },
+  "deadline-observer": {
+    "name": "DeadlineObserver",
+    "triangles": 2716,
+    "glb_surface_count": 16,
+    "mesh_parts": 3,
+    "bounds_m": [
+      1.6,
+      2.39,
+      2.16
+    ],
+    "clearance_m": 0.161,
+    "sockets": [
+      "Socket_ObservationLens"
+    ],
+    "glb_bytes": 613560,
+    "textures": [
+      {
+        "bytes": 306780,
+        "sha256": "39e4c7b769019a300bf92eae9139e896d289e3bd8bea424109cc339be3faf2af"
+      },
+      {
+        "bytes": 4116,
+        "sha256": "7c5d563c93a1131b59cd5b05edf239f88b3774f3d1c14d77a5ed7b315c4827f2"
+      },
+      {
+        "bytes": 113264,
+        "sha256": "238a3631e61c8502ecc9237df1224bc858591e22952ca98867425a3739b55b1e"
+      }
+    ]
+  },
+  "foldwall-enforcer": {
+    "name": "FoldwallEnforcer",
+    "triangles": 5032,
+    "glb_surface_count": 49,
+    "mesh_parts": 11,
+    "bounds_m": [
+      2.13,
+      1.4,
+      2.69
+    ],
+    "clearance_m": 0.0,
+    "sockets": [
+      "Socket_ChestSensor",
+      "Socket_Stabilizer_L",
+      "Socket_Stabilizer_R"
+    ],
+    "glb_bytes": 748672,
+    "textures": [
+      {
+        "bytes": 306780,
+        "sha256": "39e4c7b769019a300bf92eae9139e896d289e3bd8bea424109cc339be3faf2af"
+      },
+      {
+        "bytes": 4116,
+        "sha256": "7c5d563c93a1131b59cd5b05edf239f88b3774f3d1c14d77a5ed7b315c4827f2"
+      },
+      {
+        "bytes": 113264,
+        "sha256": "238a3631e61c8502ecc9237df1224bc858591e22952ca98867425a3739b55b1e"
+      }
+    ]
+  },
+  "deadline-sentinel": {
+    "name": "DeadlineSentinel",
+    "triangles": 5524,
+    "glb_surface_count": 50,
+    "mesh_parts": 10,
+    "bounds_m": [
+      4.17,
+      4.82,
+      2.79
+    ],
+    "clearance_m": 0.36,
+    "sockets": [
+      "Socket_CollapseOrigin",
+      "Socket_FractureSweep",
+      "Socket_Radial_0",
+      "Socket_Radial_1",
+      "Socket_Radial_2",
+      "Socket_Radial_3",
+      "Socket_Radial_4",
+      "Socket_Radial_5",
+      "Socket_Radial_6",
+      "Socket_Radial_7"
+    ],
+    "glb_bytes": 814792,
+    "textures": [
+      {
+        "bytes": 306780,
+        "sha256": "39e4c7b769019a300bf92eae9139e896d289e3bd8bea424109cc339be3faf2af"
+      },
+      {
+        "bytes": 4116,
+        "sha256": "7c5d563c93a1131b59cd5b05edf239f88b3774f3d1c14d77a5ed7b315c4827f2"
+      },
+      {
+        "bytes": 113264,
+        "sha256": "238a3631e61c8502ecc9237df1224bc858591e22952ca98867425a3739b55b1e"
+      }
+    ]
+  }
+}

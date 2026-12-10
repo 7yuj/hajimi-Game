@@ -1,0 +1,62 @@
+{
+  "rail-cleaver": {
+    "front": 0.799,
+    "side": 0.786,
+    "back": 0.836,
+    "game_pixels": 4372
+  },
+  "edge-interceptor": {
+    "front": 0.728,
+    "side": 0.816,
+    "back": 0.724,
+    "game_pixels": 2427
+  },
+  "beacon-sentry": {
+    "front": 0.74,
+    "side": 0.799,
+    "back": 0.831,
+    "game_pixels": 1307
+  },
+  "fracture-mortar": {
+    "front": 0.738,
+    "side": 0.71,
+    "back": 0.789,
+    "game_pixels": 4267
+  },
+  "null-bulwark": {
+    "front": 0.78,
+    "side": 0.774,
+    "back": 0.897,
+    "game_pixels": 3807
+  },
+  "debris-weaver": {
+    "front": 0.743,
+    "side": 0.701,
+    "back": 0.747,
+    "game_pixels": 1898
+  },
+  "phase-tuning-guard": {
+    "front": 0.671,
+    "side": 0.694,
+    "back": 0.67,
+    "game_pixels": 5283
+  },
+  "deadline-observer": {
+    "front": 0.775,
+    "side": 0.674,
+    "back": 0.779,
+    "game_pixels": 4912
+  },
+  "foldwall-enforcer": {
+    "front": 0.735,
+    "side": 0.679,
+    "back": 0.765,
+    "game_pixels": 4853
+  },
+  "deadline-sentinel": {
+    "front": 0.827,
+    "side": 0.841,
+    "back": 0.831,
+    "game_pixels": 18760
+  }
+}
