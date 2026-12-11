@@ -3,11 +3,13 @@ extends Node3D
 
 const CombatDefs := preload("res://scripts/combat/combat_defs.gd")
 const Map := preload("res://scripts/systems/star_map.gd")
+const Rewards := preload("res://scripts/systems/tech_rewards.gd")
 const ArenaScene := preload("res://scenes/levels/arena_3d.tscn")
 const PuzzleScene := preload("res://scenes/levels/puzzle_3d.tscn")
 const HudScript := preload("res://scripts/ui/hud_overlay.gd")
 const TouchScript := preload("res://scripts/ui/touch_controls.gd")
 const MenusScript := preload("res://scripts/ui/run_menus.gd")
+const TechResearch := preload("res://scenes/ui/tech_research.tscn")
 
 var world_root: Node3D
 var hud: Control
@@ -48,10 +50,24 @@ func _ready() -> void:
 	menus.gold_card_chosen.connect(_on_gold_card_chosen)
 	menus.advance_chapter_requested.connect(_on_advance_chapter)
 	menus.settle_run_requested.connect(_on_settle_run)
-	menus.buy_tech_requested.connect(_on_buy_tech)
+	menus.retreat_requested.connect(func(): _try_settle_run(false, true))
+	menus.return_title_requested.connect(func(): get_tree().change_scene_to_file("res://scenes/ui/title_screen.tscn"))
+	menus.replay_requested.connect(func(): _refresh_from_state())
+	menus.visibility_changed.connect(_sync_menu_visibility)
+	InputRouter.touch_mode_changed.connect(func(_enabled: bool): _sync_menu_visibility())
+	menus.tech_research_requested.connect(_open_tech_research)
 	menus.back_to_map_requested.connect(func(): _refresh_from_state())
 
 	_refresh_from_state()
+	_sync_menu_visibility()
+
+
+func _sync_menu_visibility() -> void:
+	var playing := not menus.visible and is_instance_valid(active_stage)
+	if hud.visible and not playing:
+		InputRouter.reset_touch_inputs()
+	hud.visible = playing
+	touch_ui.visible = hud.visible and InputRouter.is_touch_ui_visible()
 
 
 func _ensure_prep_seed() -> int:
@@ -91,6 +107,7 @@ func _clear_stage() -> void:
 	if active_stage != null and is_instance_valid(active_stage):
 		active_stage.queue_free()
 		active_stage = null
+	_sync_menu_visibility()
 	hud.bind_stage(null, GameManager.get_weapon_tier_label(), "", false)
 
 
@@ -99,16 +116,19 @@ func _on_toggle_touch() -> void:
 	hud.update_touch_button_label(InputRouter.is_touch_ui_visible())
 
 
-func _on_buy_tech(branch_id: String) -> void:
-	var res := SaveManager.buy_tech_node(branch_id)
-	var note := ""
-	if int(res.get("error", ERR_UNAVAILABLE)) == OK:
-		note = "已购入节点 %s" % String(res["node"]["id"])
-		if String(res.get("weapon_milestone", "")) != "":
-			note += " | 解锁流派机制：%s" % String(res["weapon_milestone"])
-		if String(res.get("character_milestone", "")) != "":
-			note += " | 解锁角色机制：%s" % String(res["character_milestone"])
-	_refresh_from_state(note)
+func _open_tech_research(branch_id: String) -> void:
+	var screen := TechResearch.instantiate()
+	screen.branch_id = branch_id
+	menus.hide()
+	menus.get_parent().add_child(screen)
+	screen.closed.connect(func():
+		screen.hide()
+		screen.queue_free()
+		_refresh_from_state()
+		var entry := menus.find_child("OpenResearch", true, false) as Button
+		if entry != null:
+			entry.grab_focus()
+	)
 
 
 func _on_start_run(seed_value: int, tier: int, weapon_id: String) -> void:
@@ -116,6 +136,7 @@ func _on_start_run(seed_value: int, tier: int, weapon_id: String) -> void:
 	if err == OK:
 		_prep_seed = 0
 		_refresh_from_state()
+		_play_departure(2.4)
 	else:
 		_refresh_from_state("开局存档写入失败：%s" % error_string(err))
 
@@ -172,6 +193,7 @@ func _launch_arena(node_id: String, kind: String, is_revisit: bool) -> void:
 	var arena := ArenaScene.instantiate()
 	world_root.add_child(arena)
 	active_stage = arena
+	_sync_menu_visibility()
 	arena.setup_stage(node_id, kind, map, mods, is_revisit, false)
 	arena.combat_won.connect(_on_combat_won)
 	arena.player_defeated.connect(func(): _on_settle_run(false))
@@ -190,6 +212,7 @@ func _launch_puzzle() -> void:
 	var puzzle := PuzzleScene.instantiate()
 	world_root.add_child(puzzle)
 	active_stage = puzzle
+	_sync_menu_visibility()
 	puzzle.setup_puzzle(mods, false)
 	puzzle.timer_updated.connect(hud.update_puzzle_status)
 	puzzle.puzzle_completed.connect(_on_puzzle_completed)
@@ -261,8 +284,16 @@ func _on_accept_quest(quest_id: String) -> void:
 
 
 func _on_turn_in_quest(quest_id: String) -> void:
+	var before := GameManager.get_run_state()
 	var err := GameManager.turn_in_quest(quest_id)
-	_refresh_from_state("" if err == OK else "交付任务失败：%s" % error_string(err))
+	if err != OK:
+		_refresh_from_state("交付任务失败：%s" % error_string(err))
+		return
+	var after := GameManager.get_run_state()
+	var samples: Array = after["quest_states"][quest_id]["materials"]
+	var reward := int(after["earned_tech_points"]) - int(before["earned_tech_points"])
+	var gold: bool = after["pending_cards"].size() > before["pending_cards"].size()
+	menus.show_quest_receipt(samples.size(), reward, gold)
 
 
 func _on_abandon_quest(quest_id: String) -> void:
@@ -278,19 +309,46 @@ func _on_gold_card_chosen(card_id: String) -> void:
 func _on_advance_chapter(tier: int) -> void:
 	var err := GameManager.advance_chapter(tier)
 	_refresh_from_state("" if err == OK else "章节跃迁存档失败：%s" % error_string(err))
+	if err == OK:
+		_play_departure(1.6)
+
+
+func _play_departure(duration: float) -> void:
+	var run := GameManager.get_run_state()
+	var map: Dictionary = run["maps"].back()
+	var chapter := int(map["chapter"])
+	menus.play_warp("第 %s 章" % ["I", "II", "III"][chapter - 1], String(map["region_name"]), duration)
 
 
 func _on_settle_run(won: bool) -> void:
 	_try_settle_run(won)
 
 
-func _try_settle_run(won: bool) -> Error:
+func _try_settle_run(won: bool, retreat: bool = false) -> Error:
+	var run := GameManager.get_run_state()
 	_clear_stage()
 	var err := GameManager.finish_run(won)
 	if err != OK:
-		menus.show_settlement_error(won, error_string(err))
+		menus.show_settlement_error(won, error_string(err), retreat)
 		return err
 	_prep_seed = 0
-	var note := "胜利通关！科技点已原子结算" if won else "已返航结算科技点"
-	_refresh_from_state(note)
+	_ensure_prep_seed()
+	var completed := GameManager.completed_quest_count(run)
+	var started := int(run.get("started_at_unix", 0))
+	var elapsed := maxi(0, int(Time.get_unix_time_from_system()) - started)
+	var time_label := "旧存档未记录"
+	if started > 0:
+		var minutes := floori(elapsed / 60.0)
+		time_label = "%02d:%02d" % [minutes, elapsed % 60]
+	var maps: Array = run["maps"]
+	var cleared: Array = run["cleared_nodes"]
+	var category := "远征完成" if won else ("提前返航" if retreat else "机体损毁")
+	menus.show_settlement(category, {
+		"time": time_label,
+		"progress": "第 %s 章\n%d 个节点已清理" % [["I", "II", "III"][maps.size() - 1], cleared.size()],
+		"points": Rewards.settlement_points(run),
+		"quests": completed,
+		"weapon": _weapon_display_name(String(run["weapon_id"])),
+		"clears": int(run["effective_clears"]),
+	})
 	return OK

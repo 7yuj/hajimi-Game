@@ -1,6 +1,7 @@
 extends Control
 ## 事件驱动 HUD：安全区适配、血盾/弹药/冲刺显示、章节任务提示与镜头外威胁方向预警箭头。
 
+const Preferences := preload("res://scripts/systems/player_preferences.gd")
 const GraphicsSettings := preload("res://scripts/systems/graphics_settings.gd")
 
 signal toggle_touch_requested
@@ -247,6 +248,9 @@ func _on_ammo_changed(current: int, max_ammo: int, is_reloading: bool, reload_pr
 
 func _on_toggle_quality() -> void:
 	GraphicsSettings.low_quality = not GraphicsSettings.low_quality
+	var error := Preferences.save()
+	if error != OK:
+		push_warning("Unable to save quality preference: %s" % error_string(error))
 	_quality_btn.text = "画质: 低(保预警)" if GraphicsSettings.low_quality else "画质: 高"
 	if _active_stage != null and is_instance_valid(_active_stage) and _active_stage.has_method("set_low_quality"):
 		_active_stage.set_low_quality(GraphicsSettings.low_quality)

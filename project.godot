@@ -11,7 +11,8 @@ config_version=5
 [application]
 
 config/name="三体：星际肉鸽"
-run/main_scene="res://scenes/main/main.tscn"
+config/version="2.0-dev"
+run/main_scene="res://scenes/ui/title_screen.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
 
 [autoload]
@@ -27,6 +28,10 @@ window/size/viewport_height=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=0
+
+[gui]
+
+theme/custom="res://ui/theme/hajimi_theme.tres"
 
 [input]
 

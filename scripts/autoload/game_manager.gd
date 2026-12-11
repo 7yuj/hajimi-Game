@@ -76,11 +76,13 @@ func begin_run(seed_value: int, tier: int, weapon_id: String) -> Error:
 	var next := {
 		"id": Crypto.new().generate_random_bytes(16).hex_encode(),
 		"seed": seed_value,
+		"started_at_unix": int(Time.get_unix_time_from_system()),
 		"weapon_id": weapon_id,
 		"maps": [map],
 		"red_eligible": red_map_unlocked,
 		"cleared_nodes": [],
 		"quest_states": {},
+		"completed_quests_total": 0,
 		"effective_clears": 0,
 		"upgrade_steps": 0,
 		"earned_tech_points": 0,
@@ -105,6 +107,7 @@ func advance_chapter(tier: int) -> Error:
 	var next := get_run_state()
 	next["maps"].append(map)
 	next["cleared_nodes"] = []
+	next["completed_quests_total"] = completed_quest_count(_run)
 	next["quest_states"] = {}
 	return _commit(next)
 
@@ -182,6 +185,7 @@ func turn_in_quest(quest_id: String) -> Error:
 		if node_id not in state["materials"]:
 			return ERR_UNAVAILABLE
 	var next := get_run_state()
+	next["completed_quests_total"] = completed_quest_count(_run) + 1
 	next["quest_states"][quest_id]["status"] = "completed"
 	next["cleared_nodes"].append(quest["turn_in"])
 	next["earned_tech_points"] += Rewards.challenge_points(map, quest["reward_weight"])
@@ -196,6 +200,17 @@ func abandon_quest(quest_id: String) -> Error:
 	var next := get_run_state()
 	next["quest_states"][quest_id]["status"] = "abandoned"
 	return _commit(next)
+
+
+func completed_quest_count(run: Dictionary) -> int:
+	if run.has("completed_quests_total"):
+		return int(run["completed_quests_total"])
+	var completed := 0
+	var states: Dictionary = run.get("quest_states", {})
+	for state in states.values():
+		if state.get("status") == "completed":
+			completed += 1
+	return completed
 
 
 func unfinished_quests() -> Array[String]:

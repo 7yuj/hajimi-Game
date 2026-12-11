@@ -50,6 +50,7 @@ func _ensure_players() -> void:
 		return
 	for _i in POOL_SIZE:
 		var p := AudioStreamPlayer.new()
+		p.bus = &"SFX"
 		add_child(p)
 		_players.append(p)
 
