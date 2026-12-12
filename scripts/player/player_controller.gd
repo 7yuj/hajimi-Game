@@ -29,6 +29,7 @@ var invuln_timer: float = 0.0
 var post_hit_iframes: float = 0.0
 var wave_boost_timer: float = 0.0
 var is_dead: bool = false
+var combat_locked: bool = false
 
 var has_emergency_shield: bool = false
 var _emergency_used: bool = false
@@ -53,6 +54,11 @@ var _body_mat: StandardMaterial3D
 var _anim_player: AnimationPlayer = null
 var _current_anim: String = ""
 var _iframe_overlay_mat: StandardMaterial3D = null
+var _dash_trail: CPUParticles3D = null
+var _reload_ring: MeshInstance3D = null
+var _reload_ring_mat: StandardMaterial3D = null
+var _reload_segment_nodes: Array[MeshInstance3D] = []
+var _hit_flash_timer: float = 0.0
 
 
 func _ready() -> void:
@@ -60,6 +66,8 @@ func _ready() -> void:
 	weapon = WeaponScript.new()
 	weapon.name = "WeaponController"
 	add_child(weapon)
+	weapon.ammo_changed.connect(_on_weapon_ammo_changed)
+	_dash_trail = VfxManager.create_dash_trail(self, VfxManager.COL_CYAN) as CPUParticles3D
 
 
 func _build_visuals() -> void:
@@ -76,6 +84,24 @@ func _build_visuals() -> void:
 	_visual_pivot = Node3D.new()
 	add_child(_visual_pivot)
 
+	add_child(VfxManager.create_contact_shadow(0.48))
+
+	_reload_ring = MeshInstance3D.new()
+	_reload_ring.name = "ReloadProgressRing"
+	_reload_ring.set_meta(&"vfx_ignore", true)
+	var rtorus := TorusMesh.new()
+	rtorus.inner_radius = 0.68
+	rtorus.outer_radius = 0.78
+	_reload_ring.mesh = rtorus
+	_reload_ring.position = Vector3(0.0, 0.05, 0.0)
+	_reload_ring_mat = StandardMaterial3D.new()
+	_reload_ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_reload_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_reload_ring_mat.albedo_color = Color(VfxManager.COL_CYAN.r, VfxManager.COL_CYAN.g, VfxManager.COL_CYAN.b, 0.78)
+	_reload_ring.material_override = _reload_ring_mat
+	_reload_ring.visible = false
+	add_child(_reload_ring)
+
 	_iframe_overlay_mat = StandardMaterial3D.new()
 	_iframe_overlay_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_iframe_overlay_mat.albedo_color = Color(0.65, 0.98, 1.0, 0.45)
@@ -84,6 +110,7 @@ func _build_visuals() -> void:
 	var glb_root: Node3D = ModelLoader.instantiate_glb("res://assets/models/pioneer_rigged.glb")
 	if glb_root != null:
 		_visual_pivot.add_child(glb_root)
+		VfxManager.attach_unit_shaders(_visual_pivot)
 		_anim_player = ModelLoader.find_animation_player(glb_root)
 		for state in ["idle", "move"]:
 			var clip := ModelLoader.resolve_anim_name(_anim_player, state)
@@ -102,6 +129,7 @@ func _build_visuals() -> void:
 	_body_mat.albedo_color = Color(0.22, 0.76, 0.96, 1.0)
 	_body_mesh.material_override = _body_mat
 	_visual_pivot.add_child(_body_mesh)
+	VfxManager.attach_unit_shaders(_visual_pivot)
 
 
 func apply_run_modifiers(mods: Dictionary, arena_node: Node, cam: Camera3D) -> void:
@@ -128,10 +156,51 @@ func apply_run_modifiers(mods: Dictionary, arena_node: Node, cam: Camera3D) -> v
 	shield_on_kill_ratio = float(mods.get("shield_on_kill_ratio", 0.0))
 	_emergency_used = false
 	is_dead = false
+	combat_locked = false
 	if weapon != null:
 		weapon.configure(mods, arena)
+		_rebuild_reload_segments(int(weapon.get("reload_ring_segments")))
 	health_changed.emit(hp, max_hp, shield, max_shield)
 	dash_changed.emit(dash_charges, max_dash_charges, 1.0)
+
+
+func set_combat_locked(locked: bool) -> void:
+	combat_locked = locked
+	if locked:
+		is_dashing = false
+		velocity = Vector3.ZERO
+		if _dash_trail != null:
+			_dash_trail.emitting = false
+		if weapon != null and weapon.has_method("stop_firing"):
+			weapon.stop_firing()
+
+
+func _rebuild_reload_segments(segment_count: int) -> void:
+	if _reload_ring == null:
+		return
+	for seg in _reload_segment_nodes:
+		if is_instance_valid(seg):
+			seg.queue_free()
+	_reload_segment_nodes.clear()
+	var count := clampi(segment_count, 2, 5)
+	for i in count:
+		var ang := TAU * float(i) / float(count)
+		var tick := MeshInstance3D.new()
+		tick.name = "ReloadSeg_%d" % i
+		tick.set_meta(&"vfx_ignore", true)
+		var box := BoxMesh.new()
+		box.size = Vector3(0.08, 0.045, 0.20)
+		tick.mesh = box
+		var tmat := StandardMaterial3D.new()
+		tmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		tmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		tmat.albedo_color = Color(VfxManager.COL_SNIPER_CORE.r, VfxManager.COL_SNIPER_CORE.g, VfxManager.COL_SNIPER_CORE.b, 0.85)
+		tick.material_override = tmat
+		var dir := Vector3(sin(ang), 0.0, cos(ang))
+		tick.position = dir * 0.73 + Vector3(0.0, 0.02, 0.0)
+		tick.rotation.y = ang
+		_reload_ring.add_child(tick)
+		_reload_segment_nodes.append(tick)
 
 
 func is_invulnerable() -> bool:
@@ -139,7 +208,9 @@ func is_invulnerable() -> bool:
 
 
 func _physics_process(delta: float) -> void:
-	if is_dead:
+	if is_dead or combat_locked:
+		if _dash_trail != null:
+			_dash_trail.emitting = false
 		return
 
 	if invuln_timer > 0.0:
@@ -148,6 +219,8 @@ func _physics_process(delta: float) -> void:
 		post_hit_iframes = maxf(post_hit_iframes - delta, 0.0)
 	if wave_boost_timer > 0.0:
 		wave_boost_timer = maxf(wave_boost_timer - delta, 0.0)
+	if _hit_flash_timer > 0.0:
+		_hit_flash_timer = maxf(_hit_flash_timer - delta, 0.0)
 
 	if dash_charges < max_dash_charges:
 		dash_recharge_timer += delta
@@ -195,7 +268,31 @@ func _physics_process(delta: float) -> void:
 		_play_anim("move")
 	else:
 		_play_anim("idle")
+	if _dash_trail != null:
+		var stage_headless: bool = arena != null and bool(arena.get("headless_mode"))
+		var allowed: bool = bool(_dash_trail.get_meta(&"_vfx_budget_allowed", true))
+		_dash_trail.emitting = is_dashing and allowed and not stage_headless
 	_update_visual_tint()
+
+
+func _on_weapon_ammo_changed(_current: int, _max_ammo: int, is_reloading: bool, reload_progress: float) -> void:
+	if _reload_ring == null:
+		return
+	_reload_ring.visible = is_reloading
+	if is_reloading:
+		var s: float = lerpf(0.68, 1.15, reload_progress)
+		_reload_ring.scale = Vector3(s, 1.0, s)
+		if _reload_ring_mat != null:
+			var col := VfxManager.COL_CYAN.lerp(VfxManager.COL_SNIPER_CORE, reload_progress * 0.55)
+			_reload_ring_mat.albedo_color = Color(col.r, col.g, col.b, lerpf(0.45, 0.80, reload_progress))
+		var seg_count := maxi(_reload_segment_nodes.size(), 1)
+		for i in _reload_segment_nodes.size():
+			var seg := _reload_segment_nodes[i]
+			if is_instance_valid(seg) and seg.material_override is StandardMaterial3D:
+				var filled := reload_progress >= float(i) / float(seg_count)
+				var smat := seg.material_override as StandardMaterial3D
+				var scol := VfxManager.COL_SNIPER_CORE if filled else VfxManager.COL_CYAN
+				smat.albedo_color = Color(scol.r, scol.g, scol.b, 0.90 if filled else 0.30)
 
 
 func _start_dash(move_3d: Vector3) -> void:
@@ -210,12 +307,18 @@ func _start_dash(move_3d: Vector3) -> void:
 	if arena != null and arena.has_method("is_aligned_with_gravity_wave"):
 		if arena.is_aligned_with_gravity_wave(global_position, dash_dir):
 			wave_boost_timer = 1.2
+			# 顺向冲刺穿过重力波：青色擦过反馈
+			VfxManager.spawn_ring_wave(global_position + Vector3(0.0, 0.12, 0.0), 0.35, 1.75, VfxManager.COL_CYAN, 0.24, 0.18)
+			VfxManager.spawn_burst(global_position + Vector3(0.0, 0.65, 0.0), VfxManager.COL_CYAN, 10, {
+				"lifetime": 0.28, "direction": dash_dir, "spread": 45.0, "speed_min": 2.5, "speed_max": 5.5,
+			})
 	dash_changed.emit(dash_charges, max_dash_charges, 0.0)
 
 
 func take_damage(amount: float, is_hazard: bool = false) -> bool:
-	if is_dead or is_invulnerable() or amount <= 0.0:
+	if is_dead or combat_locked or is_invulnerable() or amount <= 0.0:
 		return false
+	var had_shield := shield > 0.0
 	var dmg := amount * (0.75 if (is_hazard and has_hazard_resistance) else 1.0)
 	if is_hazard and has_status_resistance:
 		dmg *= 0.85
@@ -237,9 +340,21 @@ func take_damage(amount: float, is_hazard: bool = false) -> bool:
 		invuln_timer = maxf(invuln_timer, 0.6)
 	post_hit_iframes = 0.35 if has_status_resistance else 0.25
 	health_changed.emit(hp, max_hp, shield, max_shield)
+	_hit_flash_timer = 0.12
+	VfxManager.flash_unit(_visual_pivot, 0.12, VfxManager.COL_DANGER)
+	VfxManager.spawn_burst(global_position + Vector3(0.0, 0.75, 0.0), VfxManager.COL_DANGER, 10, {
+		"lifetime": 0.32, "speed_min": 2.4, "speed_max": 5.8,
+	})
+	if had_shield and shield <= 0.0:
+		VfxManager.spawn_shield_break(global_position)
 	if hp <= 0.0:
 		is_dead = true
+		VfxManager.request_shake(VfxManager.ShakeTier.HEAVY)
+		VfxManager.spawn_burst(global_position + Vector3(0.0, 0.75, 0.0), VfxManager.COL_AMBER, 24, {"lifetime": 0.55})
 		player_died.emit()
+	else:
+		VfxManager.request_shake(VfxManager.ShakeTier.MEDIUM)
+		VfxManager.request_hit_stop(0.10, 0.10)
 	return true
 
 
@@ -268,8 +383,8 @@ func _play_anim(short_name: String) -> void:
 
 
 func _update_visual_tint() -> void:
-	if _visual_pivot != null:
-		ModelLoader.apply_material_overlay(_visual_pivot, _iframe_overlay_mat if is_invulnerable() else null)
+	if _visual_pivot != null and _hit_flash_timer <= 0.0:
+		VfxManager.set_unit_tint_flash(_visual_pivot, 0.42 if is_invulnerable() else 0.0, VfxManager.COL_CYAN)
 	if _body_mat == null:
 		return
 	if is_invulnerable():

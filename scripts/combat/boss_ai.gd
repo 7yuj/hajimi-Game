@@ -1,5 +1,7 @@
 extends RefCounted
 
+signal phase_changed(new_phase: int)
+
 enum Event { WAIT, TELEGRAPH, FIRE }
 
 const PROFILES := {
@@ -58,6 +60,7 @@ func update_health(fraction: float) -> void:
 	if phase == 0 and fraction <= float(profile["phase_at"]):
 		phase = 1
 		_pattern_index = 0
+		phase_changed.emit(phase)
 
 
 func tick(delta: float, direction: Vector3) -> Event:
@@ -97,6 +100,20 @@ func movement(direction: Vector3, distance: float) -> Vector3:
 			var offset := PI * (0.38 if phase == 0 else -0.24)
 			return direction.rotated(Vector3.UP, offset)
 	return direction
+
+
+func is_winding_up() -> bool:
+	return _winding_up
+
+
+func get_windup_remaining() -> float:
+	return maxf(_time_left, 0.0) if _winding_up else 0.0
+
+
+func get_windup_progress() -> float:
+	if not _winding_up:
+		return 0.0
+	return clampf(1.0 - _time_left / maxf(windup_seconds, 0.001), 0.0, 1.0)
 
 
 func control_scale(key: String) -> float:

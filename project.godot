@@ -20,6 +20,7 @@ config/features=PackedStringArray("4.7", "Mobile")
 SaveManager="*res://scripts/autoload/save_manager.gd"
 GameManager="*res://scripts/autoload/game_manager.gd"
 InputRouter="*res://scripts/autoload/input_router.gd"
+VfxManager="*res://scripts/autoload/vfx_manager.gd"
 
 [display]
 

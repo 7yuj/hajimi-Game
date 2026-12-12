@@ -32,7 +32,7 @@ func _build_visuals() -> void:
 	outer.mesh = torus
 	var omat := StandardMaterial3D.new()
 	omat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	omat.albedo_color = Color(1.0, 0.35, 0.12, 0.95)
+	omat.albedo_color = Color(VfxManager.COL_FLARE_OUTER.r, VfxManager.COL_FLARE_OUTER.g, VfxManager.COL_FLARE_OUTER.b, 0.95)
 	omat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	outer.material_override = omat
 	add_child(outer)
@@ -46,21 +46,21 @@ func _build_visuals() -> void:
 	_fill_mesh.scale = Vector3(0.05, 1.0, 0.05)
 	var fmat := StandardMaterial3D.new()
 	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fmat.albedo_color = Color(1.0, 0.55, 0.15, 0.38)
+	fmat.albedo_color = Color(VfxManager.COL_FLARE_FILL.r, VfxManager.COL_FLARE_FILL.g, VfxManager.COL_FLARE_FILL.b, 0.38)
 	fmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_fill_mesh.material_override = fmat
 	add_child(_fill_mesh)
 
 	_label = Label3D.new()
-	_label.position = Vector3(0.0, 1.2, 0.0)
+	_label.position = Vector3(0.0, 1.75, 0.0)
 	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_label.font_size = 60
-	_label.outline_size = 18
-	_label.outline_modulate = Color(0.045, 0.022, 0.018, 1.0)
+	_label.font_size = 64
+	_label.outline_size = 20
+	_label.outline_modulate = Color(0.04, 0.018, 0.012, 1.0)
 	# Draw both passes after the translucent ground effects, even when the rings cross the text.
 	_label.render_priority = 20
 	_label.outline_render_priority = 19
-	_label.modulate = Color(1.0, 0.85, 0.42, 1.0)
+	_label.modulate = Color("#FFF2CC")
 	_label.text = "⚠ 太阳耀斑 1.5s"
 	add_child(_label)
 
@@ -86,6 +86,10 @@ func _erupt() -> void:
 		_fill_mesh.scale = Vector3(1.0, 18.0, 1.0)
 	if _label != null:
 		_label.text = "☀ 耀斑爆发!"
+	VfxManager.spawn_vertical_pillar(global_position, radius * 0.62, 10.5, VfxManager.COL_FLARE_OUTER, Color("#FFF7E8"), BURST_SECONDS, false)
+	VfxManager.spawn_burst(global_position + Vector3(0.0, 0.45, 0.0), VfxManager.COL_FLARE_OUTER, 20, {
+		"lifetime": 0.48, "speed_min": 3.2, "speed_max": 8.0, "gravity": Vector3(0.0, 2.2, 0.0),
+	})
 
 	if arena == null:
 		return

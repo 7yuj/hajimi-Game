@@ -36,6 +36,8 @@ var _echo_pending: bool = false
 var _echo_timer: float = 0.0
 var _visual_mesh: MeshInstance3D
 var _ring_mesh: MeshInstance3D
+var _trail_mesh: MeshInstance3D
+var _outer_glow_mesh: MeshInstance3D
 
 
 func setup(params: Dictionary) -> void:
@@ -102,50 +104,57 @@ func _build_visual() -> void:
 	match mode:
 		"pulse":
 			var box := BoxMesh.new()
-			box.size = Vector3(0.18, 0.18, 0.72)
+			box.size = Vector3(0.16, 0.16, 0.72)
 			_visual_mesh.mesh = box
-			mat.albedo_color = Color(0.25, 0.92, 1.0, 1.0)
+			mat.albedo_color = VfxManager.COL_CYAN
 			_visual_mesh.look_at_from_position(Vector3.ZERO, direction, Vector3.UP)
+			_attach_trail(0.11, 0.85, Color(VfxManager.COL_CYAN.r, VfxManager.COL_CYAN.g, VfxManager.COL_CYAN.b, 0.45), -0.62)
 		"piercing":
 			var box := BoxMesh.new()
-			box.size = Vector3(0.14, 0.14, 1.35)
+			box.size = Vector3(0.13, 0.13, 1.45)
 			_visual_mesh.mesh = box
-			mat.albedo_color = Color(1.0, 0.95, 0.45, 1.0)
+			mat.albedo_color = VfxManager.COL_SNIPER_CORE
 			_visual_mesh.look_at_from_position(Vector3.ZERO, direction, Vector3.UP)
+			_attach_trail(0.18, 2.2, Color(VfxManager.COL_AMBER.r, VfxManager.COL_AMBER.g, VfxManager.COL_AMBER.b, 0.62), -1.15)
 		"scatter":
 			var box := BoxMesh.new()
-			box.size = Vector3(0.16, 0.16, 0.42)
+			box.size = Vector3(0.15, 0.15, 0.42)
 			_visual_mesh.mesh = box
-			mat.albedo_color = Color(0.45, 0.98, 0.88, 1.0)
+			mat.albedo_color = VfxManager.COL_SCATTER
 			_visual_mesh.look_at_from_position(Vector3.ZERO, direction, Vector3.UP)
+			_attach_trail(0.10, 0.52, Color(VfxManager.COL_SCATTER.r, VfxManager.COL_SCATTER.g, VfxManager.COL_SCATTER.b, 0.42), -0.38)
 		"ricochet":
 			var cyl := CylinderMesh.new()
 			cyl.top_radius = 0.03
 			cyl.bottom_radius = 0.22
 			cyl.height = 0.72
 			_visual_mesh.mesh = cyl
-			mat.albedo_color = Color(0.88, 0.94, 1.0, 1.0)
+			mat.albedo_color = VfxManager.COL_DROPLET
 			_visual_mesh.look_at_from_position(Vector3.ZERO, direction, Vector3.UP)
 			_visual_mesh.rotate_object_local(Vector3.RIGHT, PI * 0.5)
+			var tail_alpha := clampf(0.35 + (_bounce_retention - 0.5) * 0.85, 0.35, 0.78)
+			_attach_trail(0.14, 1.15, Color(VfxManager.COL_DROPLET.r, VfxManager.COL_DROPLET.g, VfxManager.COL_DROPLET.b, tail_alpha), -0.78)
 		"drone_mark_shot":
 			var box := BoxMesh.new()
-			box.size = Vector3(0.20, 0.20, 0.65)
+			box.size = Vector3(0.18, 0.18, 0.65)
 			_visual_mesh.mesh = box
-			mat.albedo_color = Color(0.30, 1.0, 0.72, 1.0)
+			mat.albedo_color = VfxManager.COL_CYAN
 			_visual_mesh.look_at_from_position(Vector3.ZERO, direction, Vector3.UP)
+			_attach_trail(0.11, 0.78, Color(VfxManager.COL_SENTRY_DARK.r, VfxManager.COL_SENTRY_DARK.g, VfxManager.COL_SENTRY_DARK.b, 0.50), -0.58)
 		"shockwave":
 			var box := BoxMesh.new()
-			box.size = Vector3(_wave_width, 0.08, 0.48)
+			box.size = Vector3(_wave_width, 0.08, 0.44)
 			_visual_mesh.mesh = box
-			mat.albedo_color = Color(0.75, 0.88, 1.0, 0.82)
+			mat.albedo_color = Color(VfxManager.COL_BLOCKADE.r, VfxManager.COL_BLOCKADE.g, VfxManager.COL_BLOCKADE.b, 0.78)
 			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			_visual_mesh.look_at_from_position(Vector3.ZERO, direction, Vector3.UP)
+			_attach_trail(_wave_width * 0.92, 0.75, Color(VfxManager.COL_BLOCKADE.r, VfxManager.COL_BLOCKADE.g, VfxManager.COL_BLOCKADE.b, 0.30), -0.52)
 		"singularity":
 			var sph := SphereMesh.new()
 			sph.radius = 0.34
 			sph.height = 0.68
 			_visual_mesh.mesh = sph
-			mat.albedo_color = Color(0.68, 0.28, 1.0, 1.0)
+			mat.albedo_color = VfxManager.COL_GRAVITY
 			_ring_mesh = MeshInstance3D.new()
 			var torus := TorusMesh.new()
 			torus.inner_radius = 0.42
@@ -153,18 +162,45 @@ func _build_visual() -> void:
 			_ring_mesh.mesh = torus
 			var ring_mat := StandardMaterial3D.new()
 			ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			ring_mat.albedo_color = Color(0.82, 0.55, 1.0, 0.85)
+			ring_mat.albedo_color = Color(VfxManager.COL_GRAVITY_BRIGHT.r, VfxManager.COL_GRAVITY_BRIGHT.g, VfxManager.COL_GRAVITY_BRIGHT.b, 0.78)
 			ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			_ring_mesh.material_override = ring_mat
 			add_child(_ring_mesh)
 		_:
 			var orb := SphereMesh.new()
-			orb.radius = 0.24
-			orb.height = 0.48
+			orb.radius = 0.21
+			orb.height = 0.42
 			_visual_mesh.mesh = orb
-			mat.albedo_color = Color(1.0, 0.32, 0.18, 1.0)
+			mat.albedo_color = VfxManager.COL_DANGER
+			_outer_glow_mesh = MeshInstance3D.new()
+			var glow := SphereMesh.new()
+			glow.radius = 0.33
+			glow.height = 0.66
+			_outer_glow_mesh.mesh = glow
+			var gmat := StandardMaterial3D.new()
+			gmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			gmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			gmat.albedo_color = Color(VfxManager.COL_ENEMY_GLOW.r, VfxManager.COL_ENEMY_GLOW.g, VfxManager.COL_ENEMY_GLOW.b, 0.38)
+			_outer_glow_mesh.material_override = gmat
+			add_child(_outer_glow_mesh)
+			_attach_trail(0.18, 0.55, Color(VfxManager.COL_ENEMY_GLOW.r, VfxManager.COL_ENEMY_GLOW.g, VfxManager.COL_ENEMY_GLOW.b, 0.42), -0.35)
 	_visual_mesh.material_override = mat
 	add_child(_visual_mesh)
+
+
+func _attach_trail(width: float, length: float, color: Color, z_offset: float) -> void:
+	_trail_mesh = MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(width, minf(width, 0.14), length)
+	_trail_mesh.mesh = box
+	var tmat := StandardMaterial3D.new()
+	tmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	tmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	tmat.albedo_color = Color(color.r, color.g, color.b, minf(color.a, 0.80))
+	_trail_mesh.material_override = tmat
+	_trail_mesh.look_at_from_position(Vector3.ZERO, direction, Vector3.UP)
+	_trail_mesh.position = direction * z_offset
+	add_child(_trail_mesh)
 
 
 func _physics_process(delta: float) -> void:
@@ -181,7 +217,15 @@ func _physics_process(delta: float) -> void:
 
 	var step_speed: float = speed
 	if mode == "enemy_orb" and arena != null and arena.has_method("get_enemy_speed_multiplier_at"):
-		step_speed *= float(arena.get_enemy_speed_multiplier_at(global_position, false))
+		var sm := float(arena.get_enemy_speed_multiplier_at(global_position, false))
+		step_speed *= sm
+		if _trail_mesh != null:
+			# 低光速黑域内敌方弹幕拖尾拉长
+			var stretch := 2.8 if sm < 0.75 else 1.0
+			_trail_mesh.scale = Vector3(1.0, 1.0, stretch)
+			_trail_mesh.position = direction * (-0.35 * stretch)
+	elif mode == "singularity" and _ring_mesh != null:
+		_ring_mesh.rotate_y(delta * 4.2)
 
 	var prev_pos: Vector3 = global_position
 	var step: Vector3 = direction * step_speed * delta
@@ -229,11 +273,38 @@ func _segment_dist_xz(a: Vector3, b: Vector3, p: Vector3) -> float:
 func _apply_hit_damage(enemy: Node3D, base_dmg: float, impulse_dir: Vector3, kb: float) -> float:
 	var is_crit: bool = randf() < crit_chance
 	var final_dmg: float = base_dmg * (1.5 if is_crit else 1.0)
+	var hit_pos := enemy.global_position + Vector3(0.0, 0.65, 0.0)
 	if enemy.has_method("take_damage"):
-		enemy.take_damage(final_dmg, impulse_dir * kb, false)
+		enemy.take_damage(final_dmg, impulse_dir * kb, false, is_crit)
+	# 高频脉冲突击（7.5/s）普攻与暴击共享 100ms 火花限流，暴击震屏/顿帧亦按 100ms 合并；非高频武器暴击保持即时触发
+	var throttle := "pulse_hit" if mode == "pulse" else ""
+	var spark_col := VfxManager.COL_AMBER if is_crit else _mode_spark_color()
+	VfxManager.spawn_burst(hit_pos, spark_col, 15 if is_crit else 7, {
+		"lifetime": 0.28 if is_crit else 0.22,
+		"speed_min": 2.4 if is_crit else 1.8,
+		"speed_max": 6.5 if is_crit else 4.6,
+		"throttle_key": throttle,
+	})
 	if arena != null and arena.has_method("on_player_hit_feedback"):
-		arena.on_player_hit_feedback(is_crit)
+		if not is_crit or mode != "pulse" or VfxManager.can_emit_throttled("pulse_crit_fx", 100):
+			arena.on_player_hit_feedback(is_crit)
 	return final_dmg
+
+
+func _mode_spark_color() -> Color:
+	match mode:
+		"piercing":
+			return VfxManager.COL_AMBER
+		"scatter":
+			return VfxManager.COL_SCATTER
+		"ricochet":
+			return VfxManager.COL_DROPLET
+		"shockwave":
+			return VfxManager.COL_BLOCKADE
+		"singularity":
+			return VfxManager.COL_GRAVITY_BRIGHT
+		_:
+			return VfxManager.COL_CYAN
 
 
 func _check_single_hit(prev_pos: Vector3) -> bool:
@@ -248,6 +319,11 @@ func _check_single_hit(prev_pos: Vector3) -> bool:
 			var final_dmg: float = _apply_hit_damage(enemy, damage, direction, _knockback)
 			if mode == "pulse" and chain_ratio > 0.0:
 				_trigger_pulse_chain(enemy, final_dmg * chain_ratio)
+			elif mode == "scatter":
+				if VfxManager.can_emit_throttled("scatter_kb", 90):
+					var ring_r := clampf(0.8 + _knockback * 0.16, 1.0, 2.4)
+					VfxManager.spawn_ring_wave(Vector3(enemy.global_position.x, 0.06, enemy.global_position.z), 0.25, ring_r, VfxManager.COL_SCATTER, 0.24, 0.22, false, Vector3.FORWARD, true)
+					VfxManager.request_shake(VfxManager.ShakeTier.LIGHT)
 			elif mode == "drone_mark_shot" and enemy.has_method("apply_mark"):
 				enemy.apply_mark(_mark_seconds)
 			return true
@@ -268,6 +344,13 @@ func _check_piercing_hits(prev_pos: Vector3) -> bool:
 		if _segment_dist_xz(prev_pos, global_position, enemy.global_position) <= hit_r + 0.38:
 			_hit_ids[eid] = true
 			_apply_hit_damage(enemy, damage, direction, _knockback)
+			var pierce_pos: Vector3 = enemy.global_position + Vector3(0.0, 1.05, 0.0)
+			VfxManager.spawn_ring_wave(pierce_pos, 0.36, 1.85, VfxManager.COL_AMBER, 0.28, 0.18, true, direction)
+			VfxManager.spawn_ring_wave(pierce_pos, 0.24, 1.25, VfxManager.COL_SNIPER_CORE, 0.24, 0.18, true, direction)
+			VfxManager.spawn_burst(pierce_pos, VfxManager.COL_AMBER, 12, {
+				"lifetime": 0.30, "direction": direction, "spread": 55.0,
+				"speed_min": 3.0, "speed_max": 7.5,
+			})
 			_pierce_left -= 1
 			if _pierce_left <= 0:
 				return true
@@ -294,7 +377,9 @@ func _check_ricochet_hit(prev_pos: Vector3) -> bool:
 					var from_pos: Vector3 = enemy.global_position + Vector3(0.0, 0.65, 0.0)
 					var to_pos: Vector3 = next_target.global_position + Vector3(0.0, 0.65, 0.0)
 					if arena.has_method("spawn_beam_fx"):
-						arena.spawn_beam_fx(from_pos, to_pos, Color(0.85, 0.95, 1.0, 0.95), 0.07, 0.12)
+						arena.spawn_beam_fx(from_pos, to_pos, Color(VfxManager.COL_DROPLET.r, VfxManager.COL_DROPLET.g, VfxManager.COL_DROPLET.b, 0.80), 0.07, 0.14)
+					VfxManager.spawn_muzzle_flash(from_pos, to_pos - from_pos, VfxManager.COL_DROPLET, 0.09, 1.25)
+					VfxManager.request_shake(VfxManager.ShakeTier.LIGHT)
 					global_position = from_pos
 					direction = Vector3(to_pos.x - from_pos.x, 0.0, to_pos.z - from_pos.z).normalized()
 					damage *= _bounce_retention
@@ -303,8 +388,13 @@ func _check_ricochet_hit(prev_pos: Vector3) -> bool:
 					_traveled = 0.0
 					_lifetime = 1.0
 					if _visual_mesh != null:
-						_visual_mesh.look_at_from_position(Vector3.ZERO, direction, Vector3.UP)
+						# 已入树子节点不可用 look_at_from_position(Vector3.ZERO,...) 否则会移回世界原点
+						_visual_mesh.position = Vector3.ZERO
+						_visual_mesh.look_at(global_position + direction, Vector3.UP)
 						_visual_mesh.rotate_object_local(Vector3.RIGHT, PI * 0.5)
+					if _trail_mesh != null:
+						_trail_mesh.position = direction * -0.78
+						_trail_mesh.look_at(global_position + _trail_mesh.position + direction, Vector3.UP)
 					return false
 			return true
 	return false
@@ -347,6 +437,8 @@ func _check_shockwave_hits() -> void:
 		if absf(rel.dot(right)) <= _wave_width * 0.5 + hit_r and absf(rel.dot(direction)) <= 0.55 + hit_r:
 			_hit_ids[eid] = true
 			_apply_hit_damage(enemy, damage, direction, 4.2)
+			VfxManager.spawn_ring_wave(Vector3(enemy.global_position.x, 0.08, enemy.global_position.z), 0.3, 1.5, VfxManager.COL_BLOCKADE, 0.22, 0.20)
+			VfxManager.request_shake(VfxManager.ShakeTier.MEDIUM)
 
 
 func _trigger_pulse_chain(primary: Node3D, chain_dmg: float) -> void:
@@ -391,6 +483,7 @@ func _process_vortex(delta: float) -> void:
 	_tick_timer += delta
 	if _ring_mesh != null:
 		_ring_mesh.rotate_y(delta * 5.0)
+	VfxManager.spawn_vortex_suction_motes(global_position, pull_radius, VfxManager.COL_GRAVITY_BRIGHT)
 	if arena != null and arena.has_method("get_living_enemies"):
 		var do_tick: bool = _tick_timer >= 0.35
 		if do_tick:
@@ -430,6 +523,11 @@ func _detonate_singularity(det_damage: float, trigger_feedback: bool) -> void:
 				enemy.take_damage(det_damage, push, false)
 	if trigger_feedback and arena != null and arena.has_method("on_singularity_detonate"):
 		arena.on_singularity_detonate(global_position)
+	elif not trigger_feedback:
+		# 回响二次爆发：独立冲击环 + 中度震屏
+		VfxManager.spawn_ring_wave(Vector3(global_position.x, 0.12, global_position.z), 0.45, pull_radius * 1.15, VfxManager.COL_GRAVITY_BRIGHT, 0.32, 0.20)
+		VfxManager.spawn_burst(global_position + Vector3(0.0, 0.5, 0.0), VfxManager.COL_GRAVITY, 16, {"lifetime": 0.40, "speed_min": 3.0, "speed_max": 7.0})
+		VfxManager.request_shake(VfxManager.ShakeTier.MEDIUM)
 
 
 func _check_enemy_orb_hit() -> bool:

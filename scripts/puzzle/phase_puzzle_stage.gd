@@ -16,7 +16,7 @@ class PhaseBeacon extends Node3D:
 	var beacon_index: int = 0
 	var stage: Node = null
 
-	func take_damage(_amount: float, _impulse: Vector3 = Vector3.ZERO, _by_hazard: bool = false) -> void:
+	func take_damage(_amount: float, _impulse: Vector3 = Vector3.ZERO, _by_hazard: bool = false, _is_crit: bool = false) -> void:
 		if stage != null and stage.has_method("lock_beacon"):
 			stage.lock_beacon(beacon_index)
 

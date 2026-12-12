@@ -16,6 +16,9 @@ var hud: Control
 var touch_ui: Control
 var menus: Control
 var active_stage: Node = null
+var end_vfx_delay_enabled: bool = DisplayServer.get_name() != "headless"
+var _pending_end_transition: bool = false
+var _end_transition_id: int = 0
 var _prep_seed: int = 0
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
@@ -33,7 +36,7 @@ func _ready() -> void:
 	hud = HudScript.new()
 	ui_layer.add_child(hud)
 	hud.toggle_touch_requested.connect(_on_toggle_touch)
-	hud.back_to_map_requested.connect(_return_to_star_map)
+	hud.back_to_map_requested.connect(_on_hud_back_to_map)
 	hud.puzzle_reset_requested.connect(_on_puzzle_reset)
 	hud.puzzle_skip_requested.connect(_on_puzzle_skip)
 
@@ -104,6 +107,8 @@ func _refresh_from_state(note: String = "") -> void:
 
 
 func _clear_stage() -> void:
+	_end_transition_id += 1
+	_pending_end_transition = false
 	if active_stage != null and is_instance_valid(active_stage):
 		active_stage.queue_free()
 		active_stage = null
@@ -196,7 +201,7 @@ func _launch_arena(node_id: String, kind: String, is_revisit: bool) -> void:
 	_sync_menu_visibility()
 	arena.setup_stage(node_id, kind, map, mods, is_revisit, false)
 	arena.combat_won.connect(_on_combat_won)
-	arena.player_defeated.connect(func(): _on_settle_run(false))
+	arena.player_defeated.connect(_on_player_defeated)
 	arena.quest_material_picked.connect(_on_material_picked)
 	hud.bind_stage(arena, "%s [%s]" % [_weapon_display_name(String(mods["weapon_id"])), String(mods["weapon_tier_label"])], "第%d章 %s图" % [GameManager.current_chapter, String(map["tier_name"])], false)
 	if is_revisit:
@@ -242,6 +247,8 @@ func _on_puzzle_completed() -> void:
 
 
 func _on_combat_won(node_id: String) -> void:
+	if _pending_end_transition:
+		return
 	var err := GameManager.clear_node(node_id)
 	if err != OK:
 		hud.set_run_status("清关存档失败：%s" % error_string(err))
@@ -249,11 +256,48 @@ func _on_combat_won(node_id: String) -> void:
 		return
 	var run := GameManager.get_run_state()
 	if not run.get("pending_cards", []).is_empty() or node_id == Map.BOSS:
-		_return_to_star_map()
+		# 真实局内保留场地与相机播完 Boss 1.2s 溶解/末杀重震，再切换选卡或章末结算界面
+		var delay := 1.35 if node_id == Map.BOSS else 0.55
+		_schedule_end_transition(delay, _return_to_star_map)
 	else:
 		if active_stage != null and active_stage.has_method("spawn_quest_material_if_needed"):
 			active_stage.spawn_quest_material_if_needed(run)
 		hud.set_back_button_visible(true)
+
+
+func _on_player_defeated() -> void:
+	if _pending_end_transition:
+		return
+	_schedule_end_transition(0.55, func(): _on_settle_run(false))
+
+
+func _schedule_end_transition(delay_seconds: float, action: Callable) -> void:
+	if not end_vfx_delay_enabled or delay_seconds <= 0.0 or active_stage == null or not is_instance_valid(active_stage) or not is_inside_tree():
+		action.call()
+		return
+	_pending_end_transition = true
+	_end_transition_id += 1
+	var token := _end_transition_id
+	if hud != null:
+		hud.set_back_button_visible(false)
+	if active_stage.has_method("lock_combat_for_end_sequence"):
+		active_stage.lock_combat_for_end_sequence()
+	get_tree().create_timer(delay_seconds, true, false, true).timeout.connect(func():
+		if token != _end_transition_id:
+			return
+		_pending_end_transition = false
+		action.call()
+	, CONNECT_ONE_SHOT)
+
+
+func _on_hud_back_to_map() -> void:
+	if _pending_end_transition:
+		return
+	_return_to_star_map()
+
+
+func is_end_transition_pending() -> bool:
+	return _pending_end_transition
 
 
 func _on_material_picked(quest_id: String, node_id: String) -> void:

@@ -23,6 +23,7 @@ var _puzzle_label: Label
 var _boss_box: VBoxContainer
 var _boss_label: Label
 var _boss_bar: ProgressBar
+var _domain_hint_label: Label
 var _back_btn: Button
 var _touch_btn: Button
 var _quality_btn: Button
@@ -96,6 +97,7 @@ func _build_ui() -> void:
 
 	_run_label = Label.new()
 	_run_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_run_label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_run_label.text = "三体：星际肉鸽"
 	top_bar.add_child(_run_label)
 
@@ -105,26 +107,32 @@ func _build_ui() -> void:
 	top_bar.add_child(spacer2)
 
 	var right_h := HBoxContainer.new()
+	right_h.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	right_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_bar.add_child(right_h)
 
 	_touch_btn = Button.new()
 	_touch_btn.custom_minimum_size = Vector2(115, 44)
+	_touch_btn.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_touch_btn.text = "触控UI: 关"
 	_touch_btn.pressed.connect(func(): toggle_touch_requested.emit())
 	right_h.add_child(_touch_btn)
 
 	_quality_btn = Button.new()
 	_quality_btn.custom_minimum_size = Vector2(130, 44)
+	_quality_btn.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_quality_btn.text = "画质: 低(保预警)" if GraphicsSettings.low_quality else "画质: 高"
 	_quality_btn.pressed.connect(_on_toggle_quality)
 	right_h.add_child(_quality_btn)
 
 	_perf_label = Label.new()
+	_perf_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_perf_label.text = "FPS -- | --ms | DC --"
 	right_h.add_child(_perf_label)
 
 	_back_btn = Button.new()
 	_back_btn.custom_minimum_size = Vector2(105, 44)
+	_back_btn.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_back_btn.text = "返回星图"
 	_back_btn.visible = false
 	_back_btn.pressed.connect(func(): back_to_map_requested.emit())
@@ -164,6 +172,13 @@ func _build_ui() -> void:
 	_boss_bar.custom_minimum_size = Vector2(360, 14)
 	_boss_bar.show_percentage = false
 	_boss_box.add_child(_boss_bar)
+
+	_domain_hint_label = Label.new()
+	_domain_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_domain_hint_label.text = "已进入低光速黑域 · 敌方减速 -80%"
+	_domain_hint_label.add_theme_color_override(&"font_color", Color("#6BF0B4"))
+	_domain_hint_label.visible = false
+	root_v.add_child(_domain_hint_label)
 
 
 func _apply_safe_area() -> void:
@@ -257,6 +272,10 @@ func _on_toggle_quality() -> void:
 
 
 func _process(delta: float) -> void:
+	if _quality_btn != null:
+		var expected_q := "画质: 低(保预警)" if GraphicsSettings.low_quality else "画质: 高"
+		if _quality_btn.text != expected_q:
+			_quality_btn.text = expected_q
 	_perf_timer += delta
 	if _perf_timer >= 0.25 and _perf_label != null:
 		_perf_timer = 0.0
@@ -266,9 +285,14 @@ func _process(delta: float) -> void:
 		_perf_label.text = "FPS %d | %.1fms | DC %d" % [int(fps), ms, dc]
 	if _active_stage != null and is_instance_valid(_active_stage) and _active_stage.has_method("get_living_enemies"):
 		_update_boss_bar()
+		if _domain_hint_label != null and _active_stage.has_method("is_player_in_dark_domain"):
+			_domain_hint_label.visible = bool(_active_stage.is_player_in_dark_domain())
 		queue_redraw()
-	elif _boss_box != null:
-		_boss_box.visible = false
+	else:
+		if _boss_box != null:
+			_boss_box.visible = false
+		if _domain_hint_label != null:
+			_domain_hint_label.visible = false
 
 
 func _update_boss_bar() -> void:
@@ -307,14 +331,18 @@ func _draw() -> void:
 	if _active_stage.has_method("get_living_enemies"):
 		for enemy in _active_stage.get_living_enemies():
 			if is_instance_valid(enemy):
-				_draw_offscreen_chevron(cam, enemy.global_position + Vector3(0, 0.8, 0), vp, center, margin, Color(1.0, 0.48, 0.15, 0.9))
+				var arch := String(enemy.get("archetype"))
+				var is_tall := arch in ["warden", "elite", "boss"]
+				var marked: bool = enemy.has_method("is_marked") and enemy.is_marked()
+				var col := Color("#5CE6FF") if marked else (Color("#FF8C4A") if is_tall else Color(1.0, 0.48, 0.15, 0.9))
+				_draw_offscreen_chevron(cam, enemy.global_position + Vector3(0, 0.8, 0), vp, center, margin, col, 1.3 if is_tall else 1.0)
 	if _active_stage.has_method("get_enemy_projectiles"):
 		for proj in _active_stage.get_enemy_projectiles():
 			if is_instance_valid(proj):
-				_draw_offscreen_chevron(cam, proj.global_position, vp, center, margin, Color(1.0, 0.18, 0.22, 0.95))
+				_draw_offscreen_chevron(cam, proj.global_position, vp, center, margin, Color("#FF2E38"), 0.9)
 
 
-func _draw_offscreen_chevron(cam: Camera3D, world_pos: Vector3, vp: Vector2, center: Vector2, margin: float, col: Color) -> void:
+func _draw_offscreen_chevron(cam: Camera3D, world_pos: Vector3, vp: Vector2, center: Vector2, margin: float, col: Color, size_scale: float = 1.0) -> void:
 	var sp := cam.unproject_position(world_pos)
 	var behind := cam.is_position_behind(world_pos)
 	if not behind and sp.x >= 0.0 and sp.x <= vp.x and sp.y >= 0.0 and sp.y <= vp.y:
@@ -329,5 +357,5 @@ func _draw_offscreen_chevron(cam: Camera3D, world_pos: Vector3, vp: Vector2, cen
 		clampf(center.x + dir.x * (center.x - margin), margin, vp.x - margin),
 		clampf(center.y + dir.y * (center.y - margin), margin, vp.y - margin)
 	)
-	var perp := Vector2(-dir.y, dir.x) * 7.0
-	draw_colored_polygon(PackedVector2Array([edge + dir * 10.0, edge - dir * 6.0 + perp, edge - dir * 6.0 - perp]), col)
+	var perp := Vector2(-dir.y, dir.x) * (7.0 * size_scale)
+	draw_colored_polygon(PackedVector2Array([edge + dir * (10.0 * size_scale), edge - dir * (6.0 * size_scale) + perp, edge - dir * (6.0 * size_scale) - perp]), col)

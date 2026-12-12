@@ -38,6 +38,7 @@ func _run_all() -> void:
 	await _test_v2_first_chapter_arenas()
 	await _test_v2_second_chapter_arenas()
 	await _test_v2_third_chapter_arenas()
+	await _test_v2_vfx_system()
 
 	print("Whitebox headless: %d checks, %d failures" % [_checks, _failures])
 	_temp = null
@@ -970,6 +971,373 @@ func _test_step3b_glb_pipeline_and_perf_ui() -> void:
 		and dark_label.outline_render_priority > wave_mat.render_priority,
 		"dark-domain text and outline render over ground effects while the flare countdown stays on top")
 	arena.queue_free()
+	await get_tree().process_frame
+
+
+func _test_v2_vfx_system() -> void:
+	var gs := preload("res://scripts/systems/graphics_settings.gd")
+	var ProjectileScene := preload("res://scenes/weapons/projectile_3d.tscn")
+	_expect(VfxManager != null and VfxManager.FLASH_SHADER is Shader and VfxManager.OUTLINE_SHADER is Shader and VfxManager.DISSOLVE_SHADER is Shader,
+		"VfxManager preloads all three shared 3D spatial shaders")
+	_expect(VfxManager._damage_layer != null and VfxManager._damage_layer.layer < 1,
+		"damage number CanvasLayer renders strictly below UIRoot HUD layer")
+
+	var arena := ArenaScene.instantiate()
+	get_tree().root.add_child(arena)
+	gs.low_quality = false
+	arena.setup_stage("boss", "boss", {"chapter": 2, "affixes": ["dark_domain", "gravity_wave"]}, {}, true, false)
+	await get_tree().physics_frame
+
+	# 1. Hit-stop token stacking takes minimum scale and revokes independently
+	var t_long: int = VfxManager.request_hit_stop(0.20, 0.20)
+	var t_short: int = VfxManager.request_hit_stop(0.05, 0.05)
+	_expect(t_long > 0 and t_short > 0 and VfxManager.get_active_hit_stop_count() == 2 and is_equal_approx(Engine.time_scale, 0.05),
+		"hit-stop token stack selects minimum time_scale")
+	await get_tree().create_timer(0.08, true, false, true).timeout
+	_expect(VfxManager.get_active_hit_stop_count() == 1 and is_equal_approx(Engine.time_scale, 0.20),
+		"shorter hit-stop revokes only itself while longer token remains active")
+	VfxManager.clear_all_hit_stops()
+	_expect(VfxManager.get_active_hit_stop_count() == 0 and is_equal_approx(Engine.time_scale, 1.0),
+		"clear_all_hit_stops restores Engine.time_scale to 1.0")
+
+	# 2. Fixed-tier shake takes same-frame max without stacking
+	VfxManager.request_shake(VfxManager.ShakeTier.LIGHT)
+	VfxManager.request_shake(VfxManager.ShakeTier.HEAVY)
+	VfxManager.request_shake(VfxManager.ShakeTier.LIGHT)
+	_expect(VfxManager.get_pending_shake_tier() == VfxManager.ShakeTier.HEAVY,
+		"same-frame screen shake keeps maximum tier without stacking")
+	await get_tree().process_frame
+	_expect(VfxManager.get_last_applied_shake_tier() == VfxManager.ShakeTier.HEAVY,
+		"screen shake Tween chain starts with highest requested tier")
+
+	# 3. Unified particle budget (burst + persistent dash/interceptor/dark-domain) & live High->Low rebalance
+	var inter: Node3D = arena.spawn_enemy("interceptor", Vector3(-2.0, 0.0, -3.0), 100, [])
+	for _i in 6:
+		VfxManager.spawn_burst(Vector3.ZERO, VfxManager.COL_CYAN, 150, {"lifetime": 0.4, "cleanup": 0.8})
+	_expect(VfxManager.get_active_particle_count() <= 300 and VfxManager.get_active_particle_count() > 120,
+		"high quality unified particle pool caps burst + persistent emitters at 300 (actual=%d)" % VfxManager.get_active_particle_count())
+	# Switch High -> Low live without clearing stage: must immediately re-budget <= 120
+	arena.set_low_quality(true)
+	_expect(VfxManager.get_active_particle_count() <= 120,
+		"switching High->Low live immediately re-budgets existing particles to <= 120 (actual=%d)" % VfxManager.get_active_particle_count())
+	var sec_node: Node3D = VfxManager.spawn_burst(Vector3.ZERO, VfxManager.COL_CYAN, 20, {"secondary": true})
+	_expect(sec_node == null, "low quality skips secondary particle bursts")
+	for _i in 6:
+		VfxManager.spawn_burst(Vector3.ZERO, VfxManager.COL_CYAN, 100, {"lifetime": 0.4, "cleanup": 0.8})
+	_expect(VfxManager.get_active_particle_count() <= 120,
+		"low quality unified particle pool stays <= 120 under burst pressure (actual=%d)" % VfxManager.get_active_particle_count())
+	inter.queue_free()
+	await get_tree().process_frame
+
+	# 4. Enemy readability: contact shadow, selective outline, low-quality warning retention
+	var rusher: Node3D = arena.spawn_enemy("rusher", Vector3(-4.0, 0.0, -3.0), 100, [])
+	var elite: Node3D = arena.spawn_enemy("elite", Vector3(0.0, 0.0, -4.0), 100, ["reinforced"])
+	var boss: Node3D = arena.spawn_enemy("boss", Vector3(4.0, 0.0, -5.0), 100, ["overcharged"], "shelter_guardian")
+	_expect(rusher._contact_shadow != null and rusher._contact_shadow.visible and elite._contact_shadow.visible and boss._contact_shadow.visible,
+		"contact shadows remain visible in low quality for all enemy archetypes")
+	_expect(not rusher.is_outline_active() and elite.is_outline_active() and boss.is_outline_active(),
+		"outline glow stays on only for elite and Boss by default, off for normal mob")
+	rusher.apply_mark(3.0)
+	_expect(rusher.is_outline_active(), "marking a normal enemy turns on its cyan outline glow")
+
+	# 5. Boss phase_changed fires when damaged alive, but NOT on a one-shot lethal blow
+	var boss_phases: Array[int] = []
+	boss.boss_phase_changed.connect(func(p_num: int): boss_phases.append(p_num))
+	boss.take_damage(boss.max_hp * 0.60 / boss._damage_taken)
+	_expect(boss_phases == [1], "Boss phase transition emits boss_phase_changed signal")
+	var lethal_boss: Node3D = arena.spawn_enemy("boss", Vector3(6.0, 0.0, -6.0), 100, [], "shelter_guardian")
+	var lethal_phases: Array[int] = []
+	lethal_boss.boss_phase_changed.connect(func(p_num: int): lethal_phases.append(p_num))
+	lethal_boss.take_damage(99999.0)
+	_expect(lethal_phases.is_empty() and lethal_boss.is_dead,
+		"one-shot lethal hit on phase-0 Boss does not trigger boss_phase_changed")
+	await get_tree().process_frame
+
+	# 6. Boss telegraph sync with AI under Dark Domain slow, Overcharged cadence, and hit-flash preservation
+	var p: CharacterBody3D = arena.get_player()
+	p.set_physics_process(false)
+	p.global_position = Vector3(0.0, 0.0, 7.0)
+	var dark: Node3D = arena._dark_domains[0]
+	var slow_boss: Node3D = arena.spawn_enemy("boss", dark.global_position, 100, [], "shelter_guardian")
+	slow_boss.set_physics_process(false)
+	slow_boss.move_speed = 0.0
+	slow_boss.boss_ai._time_left = 0.01
+	slow_boss._physics_process(0.02)
+	arena._update_boss_telegraphs()
+	var t_state: Dictionary = arena.get_boss_telegraph_state(slow_boss)
+	_expect(slow_boss.boss_ai.is_winding_up() and not t_state.is_empty() and not bool(t_state.get("flashing", true)),
+		"Boss enters synchronized telegraph inside dark domain")
+	# Hit Boss mid-telegraph and verify flash restores red telegraph baseline instead of zeroing to 0.0
+	slow_boss.take_damage(10.0)
+	await get_tree().create_timer(0.14, true, false, true).timeout
+	var b_meshes: Array[MeshInstance3D] = VfxManager._collect_unit_meshes(slow_boss._visual_target())
+	var restored_amt: float = float(b_meshes[0].get_instance_shader_parameter(&"flash_amount")) if not b_meshes.is_empty() else 0.0
+	_expect(restored_amt >= 0.55 and is_equal_approx(float(slow_boss._visual_target().get_meta(&"_vfx_base_flash_amount", 0.0)), 0.60),
+		"hitting telegraphing Boss preserves 0.60 red charge tint after hit-flash ends (actual=%.2f)" % restored_amt)
+	# Advance 0.55s real time inside Dark Domain (slow=0.60 -> only 0.33s AI progress, must NOT have fired yet)
+	for _i in 33:
+		slow_boss._physics_process(1.0 / 60.0)
+		arena._update_boss_telegraphs()
+	t_state = arena.get_boss_telegraph_state(slow_boss)
+	_expect(slow_boss.boss_ai.is_winding_up() and float(t_state.get("progress", 1.0)) < 0.85 and not bool(t_state.get("flashing", true)),
+		"Dark-Domain Boss telegraph stays synced to slowed AI progress at 0.55s (prog=%.2f)" % float(t_state.get("progress", -1.0)))
+	var saw_final_flash := false
+	for _i in 40:
+		slow_boss._physics_process(1.0 / 60.0)
+		arena._update_boss_telegraphs()
+		if slow_boss.boss_ai.is_winding_up() and bool(arena.get_boss_telegraph_state(slow_boss).get("flashing", false)):
+			saw_final_flash = true
+		if not slow_boss.boss_ai.is_winding_up():
+			break
+	_expect(saw_final_flash and not slow_boss.boss_ai.is_winding_up() and arena.get_boss_telegraph_state(slow_boss).is_empty(),
+		"Dark-Domain Boss telegraph flashes in final 0.15s and clears exactly when AI fires")
+	slow_boss.queue_free()
+
+	var fast_boss: Node3D = arena.spawn_enemy("boss", Vector3(6.0, 0.0, 2.0), 100, ["overcharged"], "shelter_guardian")
+	fast_boss.set_physics_process(false)
+	fast_boss.move_speed = 0.0
+	fast_boss.boss_ai._time_left = 0.01
+	fast_boss._physics_process(0.02)
+	var fast_elapsed := 0.0
+	for _i in 40:
+		fast_boss._physics_process(1.0 / 60.0)
+		arena._update_boss_telegraphs()
+		fast_elapsed += 1.0 / 60.0
+		if not fast_boss.boss_ai.is_winding_up():
+			break
+	_expect(not fast_boss.boss_ai.is_winding_up() and fast_elapsed < 0.52 and arena.get_boss_telegraph_state(fast_boss).is_empty(),
+		"Overcharged Boss fires faster than base 0.55s and clears telegraph synchronously (elapsed=%.2fs)" % fast_elapsed)
+	fast_boss.queue_free()
+	await get_tree().process_frame
+
+	# 7. Melee Option A: forward arc, dodge-behind, out-of-range, interrupt, and 0.65s continuous rhythm
+	var melee: Node3D = arena.spawn_enemy("rusher", Vector3(0.0, 0.0, 0.0), 100, [])
+	melee.set_physics_process(false)
+	melee.move_speed = 0.0
+	p.restore_full()
+	p.invuln_timer = 0.0
+	p.post_hit_iframes = 0.0
+	p.global_position = Vector3(0.0, 0.0, 1.0)
+	melee._physics_process(0.02)
+	_expect(melee.is_winding_up() and melee.get_node_or_null("MeleeTelegraph") != null and is_equal_approx(p.shield, p.max_shield),
+		"rusher starts melee windup telegraph without instant frame-0 hit")
+	melee.interrupt_cast(0.8)
+	_expect(not melee.is_winding_up() and melee._melee_visual == null and melee._contact_timer >= 0.8,
+		"interrupt_cast cancels melee windup and clears red arc telegraph")
+	# Dodge behind during windup -> 0 damage despite staying within distance
+	melee._contact_timer = 0.0
+	melee._physics_process(0.02)
+	p.global_position = Vector3(0.0, 0.0, -1.0)
+	for _i in 22:
+		melee._physics_process(1.0 / 60.0)
+		if not melee.is_winding_up():
+			break
+	_expect(is_equal_approx(p.shield, p.max_shield) and is_equal_approx(p.hp, p.max_hp),
+		"dodging behind melee forward arc avoids damage at matching radius")
+	# Leave range during windup -> 0 damage
+	melee._contact_timer = 0.0
+	p.global_position = Vector3(0.0, 0.0, 1.0)
+	melee._physics_process(0.02)
+	p.global_position = Vector3(0.0, 0.0, 3.0)
+	for _i in 22:
+		melee._physics_process(1.0 / 60.0)
+		if not melee.is_winding_up():
+			break
+	_expect(is_equal_approx(p.shield, p.max_shield), "leaving melee reach during windup avoids damage")
+	# Continuous 2 hits preserve 0.65s total cadence (0.35s cooldown + 0.30s windup)
+	melee._contact_timer = 0.0
+	p.global_position = Vector3(0.0, 0.0, 1.0)
+	melee._physics_process(0.02)
+	for _i in 22:
+		melee._physics_process(1.0 / 60.0)
+		if not melee.is_winding_up():
+			break
+	var shield_after_hit1: float = p.shield
+	_expect(shield_after_hit1 < p.max_shield and is_equal_approx(melee._contact_timer, 0.35),
+		"melee hit 1 lands inside forward arc and sets 0.35s post-swing cooldown (0.65s cycle)")
+	p.post_hit_iframes = 0.0
+	var between_hits := 0.0
+	var started_second := false
+	for _i in 50:
+		melee._physics_process(1.0 / 60.0)
+		between_hits += 1.0 / 60.0
+		if melee.is_winding_up():
+			started_second = true
+		elif started_second:
+			break
+	_expect(p.shield < shield_after_hit1 and absf(between_hits - 0.65) <= 0.06,
+		"continuous melee 2nd hit preserves original ~0.65s rhythm (actual=%.2fs)" % between_hits)
+	melee.queue_free()
+
+	# 8. Ranged enemy first-shot (1.20s) + subsequent cycle (2.30s) & interrupt_cast
+	var warden: Node3D = arena.spawn_enemy("warden", Vector3(0.0, 0.0, 2.0), 100, [])
+	warden.set_physics_process(false)
+	warden.move_speed = 0.0
+	_expect(is_equal_approx(warden._shoot_timer, 0.70),
+		"warden deducts 0.50s windup from initial 1.20s timer so first shot stays at 1.20s")
+	warden._shoot_timer = 0.01
+	p.global_position = Vector3(0.0, 0.0, 7.0)
+	var before_orbs: int = arena.get_enemy_projectiles().size()
+	warden._physics_process(0.02)
+	_expect(warden.is_winding_up() and warden.get_node_or_null("AttackTelegraph") != null and arena.get_enemy_projectiles().size() == before_orbs,
+		"warden enters visible firing windup in low quality before emitting orbs")
+	warden.interrupt_cast(0.8)
+	_expect(not warden.is_winding_up() and warden._windup_visual == null and warden._shoot_timer >= 0.8,
+		"interrupt_cast cancels enemy windup and clears telegraph")
+	warden._shoot_timer = 0.01
+	warden._physics_process(0.02)
+	for _i in 34:
+		warden._physics_process(1.0 / 60.0)
+		if not warden.is_winding_up():
+			break
+	_expect(not warden.is_winding_up() and arena.get_enemy_projectiles().size() == before_orbs + 3 and is_equal_approx(warden._shoot_timer, 1.80),
+		"warden fires 3 orbs after 0.50s windup and preserves 2.30s total cycle")
+
+	# 9. Droplet ricochet visual stays on projectile (no Vector3.ZERO teleport), laser non-damage frame clamps length, reload ring expansion
+	var drop_a: Node3D = arena.spawn_enemy("rusher", Vector3(5.0, 0.0, 0.0), 100, [])
+	var drop_b: Node3D = arena.spawn_enemy("rusher", Vector3(5.0, 0.0, -3.0), 100, [])
+	drop_a.set_physics_process(false)
+	drop_b.set_physics_process(false)
+	var drop_proj := ProjectileScene.instantiate()
+	arena.add_child(drop_proj)
+	drop_proj.global_position = Vector3(4.3, 0.65, 0.0)
+	drop_proj.setup({"mode": "ricochet", "direction": Vector3.RIGHT, "damage": 5.0, "bounce_count": 2, "bounce_radius": 6.0, "arena": arena})
+	drop_proj._physics_process(0.05)
+	_expect(drop_proj._visual_mesh != null and drop_proj._visual_mesh.global_position.distance_to(drop_proj.global_position) < 0.05,
+		"droplet ricochet keeps projectile mesh at bounced position instead of world origin")
+	drop_proj.queue_free()
+	drop_a.queue_free()
+	drop_b.queue_free()
+
+	var beam_target: Node3D = arena.spawn_enemy("warden", Vector3(0.0, 0.0, -5.0), 100, [])
+	beam_target.set_physics_process(false)
+	p.global_position = Vector3(0.0, 0.0, 0.0)
+	p.weapon.configure({"weapon_id": "thermal_beam", "weapon_def": GameManager.content.weapons[3], "weapon_effects": {"magazine_bonus": 4}}, arena)
+	_expect(p.weapon.reload_ring_segments == 3, "magazine_bonus adds an extra segment to reload progress ring")
+	p.weapon.fire_cooldown = 0.50
+	p.weapon.update_trigger(true, Vector3.FORWARD, 0.016)
+	_expect(p.weapon._beam_mesh != null and p.weapon._beam_mesh.visible and p.weapon._beam_mesh.scale.z < 6.0,
+		"laser beam clamps to enemy distance even on non-damage frames (len=%.2f)" % (p.weapon._beam_mesh.scale.z if p.weapon._beam_mesh != null else -1.0))
+	# Forced consecutive laser crits must add at most ONE hit-stop token within the 100ms throttle window
+	beam_target.max_hp = 5000.0
+	beam_target.hp = 5000.0
+	p.weapon.crit_chance = 1.0
+	VfxManager.clear_all_hit_stops()
+	VfxManager._throttle_last_ms.clear()
+	p.weapon._fire_beam_tick(Vector3.FORWARD, 5.0)
+	p.weapon._fire_beam_tick(Vector3.FORWARD, 5.0)
+	_expect(VfxManager.get_active_hit_stop_count() == 1,
+		"consecutive laser crits within 100ms add exactly 1 hit-stop token (actual=%d)" % VfxManager.get_active_hit_stop_count())
+	VfxManager.clear_all_hit_stops()
+	p.weapon.stop_firing()
+	beam_target.queue_free()
+
+	# 10. Environment hazards color updates & low quality warning retention
+	var orbit: Node3D = arena.spawn_unstable_orbit(Vector3(-4.5, 0.0, -4.5), 3.4)
+	var orbit_ring := orbit.get_node_or_null("OuterRing") as MeshInstance3D
+	var orbit_mat := orbit_ring.material_override as StandardMaterial3D if orbit_ring != null else null
+	_expect(orbit_mat != null and orbit_mat.albedo_color.is_equal_approx(Color(VfxManager.COL_DANGER.r, VfxManager.COL_DANGER.g, VfxManager.COL_DANGER.b, 0.95))
+		and orbit.get_node_or_null("Crosshair") != null and orbit.get_node_or_null("Crosshair").visible,
+		"unstable orbit uses danger red ring with visible crosshair in low quality")
+	var dark_ring := dark.get_node_or_null("BoundaryRing") as MeshInstance3D
+	var dark_mat := dark_ring.material_override as StandardMaterial3D if dark_ring != null else null
+	_expect(dark_mat != null and dark_mat.albedo_color.is_equal_approx(Color(VfxManager.COL_DARK_DOMAIN_RING.r, VfxManager.COL_DARK_DOMAIN_RING.g, VfxManager.COL_DARK_DOMAIN_RING.b, 0.90))
+		and dark_ring.visible and not dark._motes.emitting,
+		"dark domain uses magenta ring, keeps boundary visible, and disables secondary motes in low quality")
+
+	# 11. Stage generation isolation: old stage cleanup timer (after real 0.50s expiry) & old stage _exit_tree cannot corrupt new stage
+	gs.low_quality = false
+	arena.set_low_quality(false)
+	arena.set_physics_process(false)
+	for leftover in arena.get_living_enemies():
+		leftover.queue_free()
+	orbit.queue_free()
+	await get_tree().process_frame
+	VfxManager.clear_all_hit_stops()
+	VfxManager.spawn_burst(Vector3.ZERO, VfxManager.COL_CYAN, 40, {"lifetime": 0.12, "cleanup": 0.50})
+	var stage_b := ArenaScene.instantiate()
+	get_tree().root.add_child(stage_b)
+	stage_b.setup_stage("battle_1", "battle", {"chapter": 1}, {}, true, false)
+	var b_token: int = VfxManager.request_hit_stop(0.35, 0.25)
+	arena.queue_free()
+	await get_tree().create_timer(0.10, true, false, true).timeout
+	_expect(b_token > 0 and VfxManager.get_active_hit_stop_count() == 1 and is_equal_approx(Engine.time_scale, 0.25),
+		"old stage _exit_tree does not clear new stage hit-stop tokens (count=%d scale=%.2f)" % [VfxManager.get_active_hit_stop_count(), Engine.time_scale])
+	# Restore normal time_scale and wait past the clamped 0.50s old burst callback so it genuinely fires while new burst (1.4s) stays alive
+	VfxManager.clear_all_hit_stops()
+	var b_burst_node: Node3D = VfxManager.spawn_burst(Vector3.ZERO, VfxManager.COL_CYAN, 30, {"lifetime": 0.8, "cleanup": 1.4})
+	var raw_burst_before: int = VfxManager._burst_particles
+	await get_tree().create_timer(0.58, true, false, true).timeout
+	_expect(is_instance_valid(b_burst_node) and VfxManager._burst_particles == raw_burst_before and raw_burst_before == 30,
+		"expired old-stage burst callback does not decrement new-stage raw _burst_particles (raw=%d expected=%d valid=%s)" % [VfxManager._burst_particles, raw_burst_before, str(is_instance_valid(b_burst_node))])
+	stage_b.queue_free()
+	await get_tree().process_frame
+
+	# 12. Real Main end-state flow keeps stage/VfxRoot alive for Boss dissolve and player death shake
+	GameManager.finish_run(false)
+	_expect(GameManager.begin_run(808, 1, "pulse_assault") == OK, "begin run for real Main end-sequence tests")
+	# Unlock Boss node through legitimate prerequisite clears so GameManager.clear_node("boss") succeeds
+	var end_map: Dictionary = GameManager.get_run_state()["maps"].back()
+	for nid_var in end_map["nodes"]:
+		var nid: String = String(nid_var)
+		var kind: String = String(end_map["nodes"][nid]["kind"])
+		if (kind == "battle" or kind == "elite") and nid != "boss":
+			GameManager.clear_node(nid)
+			while not GameManager.get_run_state()["pending_cards"].is_empty():
+				var choices: Array = GameManager.get_run_state()["pending_cards"][0]["choices"]
+				GameManager.choose_gold_card(String(choices[0]))
+	var end_main := MainScene.instantiate()
+	get_tree().root.add_child(end_main)
+	end_main.end_vfx_delay_enabled = true
+	await get_tree().process_frame
+	end_main._launch_arena("boss", "boss", false)
+	await get_tree().physics_frame
+	var boss_stage: Node = end_main.active_stage
+	# Clear all enemies across waves to trigger Boss room victory
+	for _wave_guard in 6:
+		var alive: Array = boss_stage.get_living_enemies()
+		if alive.is_empty():
+			break
+		for enemy in alive:
+			enemy.take_damage(99999.0)
+		await get_tree().process_frame
+	_expect(end_main.is_end_transition_pending() and is_instance_valid(end_main.active_stage) and boss_stage.is_combat_locked() and not end_main.menus.visible,
+		"real Main keeps Boss arena and VfxRoot alive while locking combat for dissolve/heavy shake")
+	_expect(not boss_stage.get_player().take_damage(50.0, false),
+		"locked player cannot take damage during end-of-combat VFX window")
+	await get_tree().create_timer(1.45, true, false, true).timeout
+	_expect(not end_main.is_end_transition_pending() and end_main.menus.visible and "boss" in GameManager.get_run_state().get("cleared_nodes", []),
+		"real Main finishes Boss end transition cleanly after dissolve window")
+
+	# Player death in real Main: back button hidden & intercepted so death settlement cannot be bypassed; drones & locked enemies blocked
+	GameManager.finish_run(false)
+	_expect(GameManager.begin_run(809, 1, "floating_sentry") == OK, "begin run for real Main player-death & drone-lock test")
+	end_main._launch_arena("battle_1", "battle", false)
+	await get_tree().physics_frame
+	var death_stage: Node = end_main.active_stage
+	end_main.hud.set_back_button_visible(true)
+	var dp: Node3D = death_stage.get_player()
+	var locked_target: Node3D = death_stage.spawn_enemy("warden", dp.global_position + Vector3(0.0, 0.0, -3.0), 100, [])
+	locked_target.set_physics_process(false)
+	var locked_hp_before: float = locked_target.hp
+	dp.take_damage(9999.0, false)
+	_expect(end_main.is_end_transition_pending() and is_instance_valid(end_main.active_stage) and not end_main.menus.visible and not end_main.hud._back_btn.visible,
+		"real Main hides HUD back button and preserves stage during player death heavy shake window")
+	# Attempting to click back-to-map during pending death transition must be ignored
+	end_main.hud.back_to_map_requested.emit()
+	_expect(end_main.is_end_transition_pending() and is_instance_valid(end_main.active_stage),
+		"HUD back_to_map_requested cannot cancel pending player death settlement")
+	# Drones reaching 0 cooldown and stray damage must not hit enemies once stage is combat-locked
+	for d in dp.weapon._drones:
+		d["cooldown"] = 0.0
+	dp.weapon._physics_process(0.1)
+	locked_target.take_damage(50.0, Vector3.ZERO, false)
+	_expect(is_equal_approx(locked_target.hp, locked_hp_before),
+		"drones and stray hits deal zero damage to enemies while stage is combat-locked")
+	await get_tree().create_timer(0.65, true, false, true).timeout
+	_expect(not end_main.is_end_transition_pending() and end_main.menus.visible and GameManager.get_run_state().is_empty(),
+		"real Main settles defeat cleanly once after player death VFX window")
+	end_main.queue_free()
 	await get_tree().process_frame
 
 

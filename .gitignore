@@ -5,6 +5,7 @@ export_presets.cfg
 *.translation
 
 # Build & export outputs
+_backups/
 build/
 exports/
 *.exe
