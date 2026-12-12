@@ -30,7 +30,7 @@ func _build_visuals() -> void:
 	dome.mesh = sph
 	var dmat := StandardMaterial3D.new()
 	dmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	dmat.albedo_color = Color(0.18, 0.35, 0.85, 0.18)
+	dmat.albedo_color = Color(0.18, 0.35, 0.85, 0.22)
 	dmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	dome.material_override = dmat
 	add_child(dome)
@@ -38,8 +38,13 @@ func _build_visuals() -> void:
 	var label := Label3D.new()
 	label.position = Vector3(0.0, 1.4, 0.0)
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.font_size = 38
-	label.modulate = Color(0.55, 0.82, 1.0, 1.0)
+	label.font_size = 57
+	label.pixel_size = 0.0055
+	label.outline_size = 18
+	label.outline_modulate = Color(0.025, 0.038, 0.065, 1.0)
+	label.render_priority = 18
+	label.outline_render_priority = 17
+	label.modulate = Color(0.68, 0.90, 1.0, 1.0)
 	label.text = "低光速黑域 -80%"
 	add_child(label)
 

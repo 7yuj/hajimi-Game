@@ -37,6 +37,7 @@ func _run_all() -> void:
 	await _test_step3b_glb_pipeline_and_perf_ui()
 	await _test_v2_first_chapter_arenas()
 	await _test_v2_second_chapter_arenas()
+	await _test_v2_third_chapter_arenas()
 
 	print("Whitebox headless: %d checks, %d failures" % [_checks, _failures])
 	_temp = null
@@ -263,9 +264,146 @@ func _test_v2_second_chapter_arenas() -> void:
 			and third_chapter.get_node_or_null("WakeSamplingPlatform") == null
 			and third_chapter.get_node_or_null("OscillationCore") == null
 			and third_chapter.get_node_or_null("BroadcastAntennaArray") == null,
-			"chapter III %s stays on the original arena" % location[0])
+			"chapter III %s does not use chapter II arenas" % location[0])
 		third_chapter.queue_free()
 		await get_tree().process_frame
+
+
+func _test_v2_third_chapter_arenas() -> void:
+	var rail := ArenaScene.instantiate()
+	get_tree().root.add_child(rail)
+	rail.setup_stage("battle_1", "battle", {"chapter": 3}, {}, false, true)
+	var model := rail.get_node_or_null("DarkDomainSeveredRail")
+	_expect(model != null and model.find_child("III01_TruncatedDoubleRail", true, false) != null,
+		"chapter III battle 1 loads III-01 and the broken double rail")
+	_expect(rail.get_living_enemies().size() == 3, "III-01 keeps the chapter III encounter")
+	var runner: CharacterBody3D = rail.get_player()
+	_expect(runner.position.is_equal_approx(rail.SAFE_ZONE_POS), "III-01 keeps the safe spawn")
+	rail.set_physics_process(false)
+	for enemy in rail.get_living_enemies():
+		enemy.queue_free()
+	await get_tree().process_frame
+	InputRouter.set_touch_preview(true)
+	await _walk_waypoints(runner, [Vector2(-7.28, 4.98), Vector2(-9.04, -2.6), Vector2(-7.7, -10.82)],
+		"III-01 west bypass")
+	runner.position = rail.SAFE_ZONE_POS
+	await _walk_waypoints(runner, [Vector2(4.62, 5.70), Vector2(7.46, 0.35), Vector2(6.11, -4.21), Vector2(8.42, -10.1)],
+		"III-01 east bypass")
+	InputRouter.set_touch_preview(false)
+	rail.queue_free()
+	await get_tree().process_frame
+
+	var rail_revisit := ArenaScene.instantiate()
+	get_tree().root.add_child(rail_revisit)
+	rail_revisit.setup_stage("battle_3", "battle", {"chapter": 3}, {}, true, true)
+	_expect(rail_revisit.get_node_or_null("DarkDomainSeveredRail") != null, "chapter III battle 3 reuses III-01")
+	rail_revisit.queue_free()
+	await get_tree().process_frame
+
+	var stack := ArenaScene.instantiate()
+	get_tree().root.add_child(stack)
+	stack.setup_stage("battle_2", "battle", {"chapter": 3}, {}, false, true)
+	var stack_model := stack.get_node_or_null("CleanupBeaconStack")
+	_expect(stack_model != null and stack_model.find_child("III02_LowGeometricBeacons", true, false) != null,
+		"chapter III battle 2 loads III-02 and the beacon banks")
+	_expect(stack.get_living_enemies().size() == 3, "III-02 keeps the chapter III encounter")
+	await _check_arena_routes(stack, Vector2(0, 0),
+		[Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT], 10.5, "III-02 main lane and ceramic pads")
+	stack.queue_free()
+	await get_tree().process_frame
+
+	var stack_revisit := ArenaScene.instantiate()
+	get_tree().root.add_child(stack_revisit)
+	stack_revisit.setup_stage("battle_4", "battle", {"chapter": 3}, {}, true, true)
+	_expect(stack_revisit.get_node_or_null("CleanupBeaconStack") != null, "chapter III battle 4 reuses III-02")
+	stack_revisit.queue_free()
+	await get_tree().process_frame
+
+	var gallery_map := {"chapter": 3, "affixes": ["dark_domain"]}
+	var gallery := ArenaScene.instantiate()
+	get_tree().root.add_child(gallery)
+	gallery.setup_stage("elite_1", "elite", gallery_map, {}, false, true)
+	var gallery_model := gallery.get_node_or_null("DeadlineObservationGallery")
+	_expect(gallery_model != null and gallery_model.find_child("III03_ElongatedLoadBearingRibs", true, false) != null,
+		"chapter III elite 1 loads III-03 and the observation ribs")
+	var first_wave: Array[Node3D] = gallery.get_living_enemies()
+	_expect(first_wave.size() == 3 and first_wave[0].archetype == "warden", "III-03 first elite keeps its original wave")
+	_expect(gallery._dark_domains.size() == 1 and gallery._dark_domains[0].position.x < 0.0,
+		"III-03 first elite uses the west hazard position")
+	gallery.set_physics_process(false)
+	for enemy in first_wave:
+		enemy.queue_free()
+	await get_tree().process_frame
+	var observer: CharacterBody3D = gallery.get_player()
+	_expect(observer.position.is_equal_approx(gallery.SAFE_ZONE_POS), "III-03 keeps the safe spawn")
+	InputRouter.set_touch_preview(true)
+	for side in [-1, 1]:
+		observer.position = gallery.SAFE_ZONE_POS
+		await _walk_waypoints(observer, [Vector2(side * 8.67, 6.16), Vector2(side * 9.25, -0.06),
+			Vector2(side * 8.66, -5.96), Vector2(side * 6.75, -10.69)], "III-03 waist route %s" % side)
+	InputRouter.set_touch_preview(false)
+	gallery.queue_free()
+	await get_tree().process_frame
+
+	var east_gallery := ArenaScene.instantiate()
+	get_tree().root.add_child(east_gallery)
+	east_gallery.setup_stage("elite_2", "elite", gallery_map, {}, false, true)
+	_expect(east_gallery.get_node_or_null("DeadlineObservationGallery") != null, "chapter III elite 2 reuses III-03")
+	var east_wave: Array[Node3D] = east_gallery.get_living_enemies()
+	_expect(east_wave.size() == 3 and east_wave[0].archetype == "artillery", "III-03 second elite keeps its own wave")
+	_expect(east_gallery._dark_domains.size() == 1 and east_gallery._dark_domains[0].position.x > 0.0,
+		"III-03 second elite uses the east hazard position")
+	east_gallery.queue_free()
+	await get_tree().process_frame
+
+	var singularity := ArenaScene.instantiate()
+	get_tree().root.add_child(singularity)
+	singularity.setup_stage("boss", "boss", {"chapter": 3}, {}, false, true)
+	var folded := singularity.get_node_or_null("DimensionalSingularityPlatform")
+	_expect(folded != null and folded.find_child("III04_FoldedLoadBearingPlates", true, false) != null,
+		"chapter III Boss loads III-04 and the folded load plates")
+	var last_wave: Array[Node3D] = singularity.get_living_enemies()
+	var final_boss: Node3D = last_wave[0] if not last_wave.is_empty() else null
+	_expect(last_wave.size() == 4 and final_boss != null and final_boss.boss_ai != null
+		and final_boss.boss_ai.id == "deadline_sentinel", "III-04 keeps the final Boss and original wave")
+	if final_boss != null:
+		final_boss.boss_attack_telegraphed.emit("fracture_sweep", Vector3.BACK, 0.70)
+		_expect(singularity.get_active_telegraph_count() == 1, "III-04 shows the fracture sweep")
+		final_boss.boss_attack_telegraphed.emit("collapse_radial", Vector3.BACK, 0.55)
+		_expect(singularity.get_active_telegraph_count() == 1, "III-04 replaces the sweep with the collapse ring")
+		final_boss.boss_attack_fired.emit()
+		_expect(singularity.get_active_telegraph_count() == 0, "III-04 clears the fired warning")
+	singularity.set_physics_process(false)
+	for enemy in last_wave:
+		enemy.queue_free()
+	await get_tree().process_frame
+	var evacuee: CharacterBody3D = singularity.get_player()
+	_expect(evacuee.position.is_equal_approx(singularity.SAFE_ZONE_POS), "III-04 keeps the safe spawn")
+	InputRouter.set_touch_preview(true)
+	for side in [-1, 1]:
+		await _walk_waypoints(evacuee, [Vector2(side * 2.22, 8.43), Vector2(side * 6.39, 10.05),
+			Vector2(side * 11.23, 5.94), Vector2(side * 11.38, -5.61),
+			Vector2(side * 6.13, -10.14), Vector2(side * 2.19, -10.94), Vector2(0.0, -11.19)],
+			"III-04 retreat route %s" % side)
+		if side == -1:
+			await _walk_waypoints(evacuee, [Vector2(0.0, 0.0), Vector2(0.0, 8.0)],
+				"III-04 connects both retreat routes through the continuous center")
+	InputRouter.set_touch_preview(false)
+	singularity.queue_free()
+	await get_tree().process_frame
+
+
+func _walk_waypoints(player: CharacterBody3D, waypoints: Array[Vector2], route: String) -> void:
+	for destination in waypoints:
+		var start := Vector2(player.position.x, player.position.z)
+		InputRouter.touch_move_vector = (destination - start).normalized()
+		for frame in 180:
+			if Vector2(player.position.x, player.position.z).distance_to(destination) < 0.21:
+				break
+			await get_tree().physics_frame
+		_expect(Vector2(player.position.x, player.position.z).distance_to(destination) < 0.21
+			and is_zero_approx(player.position.y), "%s reaches %s" % [route, destination])
+	InputRouter.touch_move_vector = Vector2.ZERO
 
 
 func _test_main_and_run_flow() -> void:
@@ -819,12 +957,18 @@ func _test_step3b_glb_pipeline_and_perf_ui() -> void:
 	var warning := flare.find_children("*", "Label3D", false, false)[0] as Label3D
 	var anchor := arena.get_node("SafeAnchorLabel") as Label3D
 	var wave_mat: Material = arena._gravity_wave_mesh.material_override
+	var dark: Node3D = arena.spawn_dark_domain(Vector3(6.1, 0.0, -3.5))
+	var dark_label := dark.find_children("*", "Label3D", false, false)[0] as Label3D
 	_expect(warning.render_priority > warning.outline_render_priority
 		and warning.outline_render_priority > wave_mat.render_priority,
 		"flare text and outline render over the translucent gravity wave in low quality")
 	_expect(anchor.render_priority > anchor.outline_render_priority
 		and anchor.outline_render_priority > wave_mat.render_priority,
 		"safe anchor text and outline render over translucent ground effects in low quality")
+	_expect(warning.outline_render_priority > dark_label.render_priority
+		and dark_label.render_priority > dark_label.outline_render_priority
+		and dark_label.outline_render_priority > wave_mat.render_priority,
+		"dark-domain text and outline render over ground effects while the flare countdown stays on top")
 	arena.queue_free()
 	await get_tree().process_frame
 

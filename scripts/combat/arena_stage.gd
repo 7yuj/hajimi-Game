@@ -153,6 +153,30 @@ func _build_environment() -> void:
 			deck.name = "BroadcastAntennaArray"
 			_add_arena_lighting(Vector3(-54.0, -125.0, 0.0), Color(0.84, 0.93, 1.0), 1.37,
 				Color(0.024, 0.039, 0.066), Color(0.56, 0.70, 0.83), 0.86)
+	elif chapter == 3 and node_kind == "battle" and node_id in ["battle_1", "battle_3"]:
+		deck = ModelLoader.instantiate_glb("res://assets/models/iii01_dark_domain_rail.glb")
+		if deck != null:
+			deck.name = "DarkDomainSeveredRail"
+			_add_arena_lighting(Vector3(-52.0, -131.0, 0.0), Color(0.89, 0.82, 1.0), 1.48,
+				Color(0.022, 0.019, 0.043), Color(0.63, 0.60, 0.84), 0.86)
+	elif chapter == 3 and node_kind == "battle" and node_id in ["battle_2", "battle_4"]:
+		deck = ModelLoader.instantiate_glb("res://assets/models/iii02_cleanup_beacon.glb")
+		if deck != null:
+			deck.name = "CleanupBeaconStack"
+			_add_arena_lighting(Vector3(-48.0, -119.0, 0.0), Color(0.87, 0.97, 1.0), 1.47,
+				Color(0.023, 0.035, 0.046), Color(0.57, 0.72, 0.76), 0.87)
+	elif chapter == 3 and node_kind == "elite" and node_id in ["elite_1", "elite_2"]:
+		deck = ModelLoader.instantiate_glb("res://assets/models/iii03_deadline_observatory.glb")
+		if deck != null:
+			deck.name = "DeadlineObservationGallery"
+			_add_arena_lighting(Vector3(-52.0, -131.0, 0.0), Color(0.93, 0.84, 1.0), 1.38,
+				Color(0.026, 0.025, 0.043), Color(0.64, 0.60, 0.78), 0.88)
+	elif chapter == 3 and node_kind == "boss" and node_id == "boss":
+		deck = ModelLoader.instantiate_glb("res://assets/models/iii04_dimensional_singularity.glb")
+		if deck != null:
+			deck.name = "DimensionalSingularityPlatform"
+			_add_arena_lighting(Vector3(-52.0, -124.0, 0.0), Color(0.87, 0.91, 1.0), 1.41,
+				Color(0.022, 0.025, 0.043), Color(0.55, 0.65, 0.83), 0.87)
 	if deck == null:
 		deck = ModelLoader.instantiate_glb("res://assets/models/arena_deck.glb")
 	if deck != null:
@@ -255,7 +279,8 @@ func _setup_hazards() -> void:
 	var affixes: Array = map_data.get("affixes", [])
 	var sim_count: int = int(map_data.get("simultaneous_hazards", 1))
 	if "dark_domain" in affixes or sim_count >= 2:
-		spawn_dark_domain(Vector3(-5.5, 0.0, -2.5), 4.6)
+		var east := int(map_data.get("chapter", 1)) == 3 and node_kind == "elite" and node_id == "elite_2"
+		spawn_dark_domain(Vector3(5.5 if east else -5.5, 0.0, -2.5), 4.6)
 	if "gravity_wave" in affixes:
 		_wave_timer = 4.5
 

@@ -128,14 +128,23 @@ V2 制作 **12 个独立战斗场地**。每章两处普通场、一处精英场
 - **I-03 相控阵基座（elite_1）**。三处宽入口围合三角主战区，平台中央为齐平伺服结构，外围为残缺陶瓷阵列、万向底座及从检修槽露出的铜母线。[Blender 源文件](../art/blender/i03_phased_array.blend) · [运行时 GLB](../assets/models/i03_phased_array.glb)。地板使用 ambientCG CC0 的 MetalPlates001（512px），陶瓷和铜材质由项目制作。
 - **I-04 掩体气闸环（boss）**。圆形压力甲板由四条径向退路接入连续外环，外围是锁杆与双层密封气闸，透过北窗可见巨行星。[Blender 源文件](../art/blender/i04_airlock_ring.blend) · [运行时 GLB](../assets/models/i04_airlock_ring.glb)。地板使用 ambientCG CC0 的 Metal027（512px），护甲、胶圈与行星贴图由项目制作。
 
-**第二章场地。** 普通战斗、精英战和章末 Boss 共用现有战斗场包装，继续按章与稳定节点 ID 加载。第三章现阶段使用原场地。
+**第二章场地。** 普通战斗、精英战和章末 Boss 共用现有战斗场包装，继续按章与稳定节点 ID 加载。
 
 - **II-01 中继站维修厅（battle_1、battle_3）**。南北甲板由三座短桥与可横穿的浅格栅连接，中央通道保持开放。西侧折倒馈源保留铰链、滑台、驱动轴和部分反射面，北侧为航电检修层。[Blender 源文件](../art/blender/ii01_relay_maintenance.blend) · [运行时 GLB](../assets/models/ii01_relay_maintenance.glb)。地板使用 ambientCG CC0 的 MetalPlates001（512px），馈源与航电材质由项目制作。
 - **II-02 航迹采样台（battle_2、battle_4）**。石墨甲板中央保留开放区域，两条齐平采样轨提供横移路径。舷侧探针、万向支架与蓝色光学面板构成轮廓，舱外的蓝色航迹残响位于战斗平面之外。[Blender 源文件](../art/blender/ii02_wake_sampling.blend) · [运行时 GLB](../assets/models/ii02_wake_sampling.glb)。地板使用 ambientCG CC0 的 Metal027（512px），探针和航迹材质由项目制作。
 - **II-03 振荡堆芯（elite_1）**。双环之间有约 4.4 米宽的泄压走廊，两侧环面与甲板齐平。走廊标线指向引力波的扩散方向。舷外低位铜线圈、陶瓷鞍座和北侧泄压舱形成精英战地标。[Blender 源文件](../art/blender/ii03_oscillation_core.blend) · [运行时 GLB](../assets/models/ii03_oscillation_core.glb)。地板使用 ambientCG CC0 的 Metal027（512px），线圈与绝缘结构材质由项目制作。
 - **II-04 主广播天线阵（boss）**。开放中央战区与连续外沿退路相接，舷外有四座低位调姿臂，北向视野可见主反射镜背架、冷蓝缆线和远端天线阵列。[Blender 源文件](../art/blender/ii04_broadcast_antenna.blend) · [运行时 GLB](../assets/models/ii04_broadcast_antenna.glb)。地板使用 ambientCG CC0 的 MetalPlates001（512px），缎面铝材与线缆由项目制作。
 
-第一、二章已在桌面 Mobile、Compatibility 和关闭阴影的 Compatibility 检查出生镜头及耀斑叠加。新增五座场地也检查了追随镜头中的北侧地标、Boss 攻击或引力波叠加，以及代表性动线路径。耀斑时间和安全锚区文字绘制在半透明地面预警之上。第二章的堆芯走廊和广播阵中央使用低亮度地面，便于辨识叠加预警。Android 真机的移动格栅闪纹、可读性、帧率、发热及实际包体待验。
+第一、二章已在桌面 Mobile、Compatibility 和关闭阴影的 Compatibility 检查出生镜头及耀斑叠加。I-04 与第二章四座场地也检查了追随镜头中的北侧地标、Boss 攻击或引力波叠加，以及代表性动线路径。耀斑时间和安全锚区文字绘制在半透明地面预警之上。第二章的堆芯走廊和广播阵中央使用低亮度地面，便于辨识叠加预警。Android 真机的移动格栅闪纹、可读性、帧率、发热及实际包体待验。
+
+**第三章场地。**
+
+- **III-01 黑域断轨（battle_1、battle_3）**。从南侧安全锚区出发，两条走向不对称的绕行带穿过平面甲板。断裂轨头、测距灯和逐段消光的远端轨道构成地标，走位面连续。[Blender 源文件](../art/blender/iii01_dark_domain_rail.blend) · [运行时 GLB](../assets/models/iii01_dark_domain_rail.glb)。地板使用 ambientCG CC0 的 Metal027（512px），消光复材和测距灯由项目制作。
+- **III-02 清理信标栈（battle_2、battle_4）**。交错的黑色陶瓷台围住贯通南北的宽通道，侧面信标采用薄冷白灯边，北侧为断裂货运桁架和解体的信标基座。[Blender 源文件](../art/blender/iii02_cleanup_beacon.blend) · [运行时 GLB](../assets/models/iii02_cleanup_beacon.glb)。地板使用 ambientCG CC0 的 MetalPlates001（512px），陶瓷与信标光边由项目制作。
+- **III-03 死线观测廊（elite_1、elite_2）**。细腰甲板两侧保留相连绕行带，两端开阔。细长承力弧架、黑釉屏蔽片及断面置于舷外，金属边缘有低饱和虹彩。两节点沿用各自波次。黑域生效时，第一战黑域位于西侧，第二战位于东侧。[Blender 源文件](../art/blender/iii03_deadline_observatory.blend) · [运行时 GLB](../assets/models/iii03_deadline_observatory.glb)。地板使用 ambientCG CC0 的 Metal027（512px），陶瓷黑釉和虹彩金属由项目制作。
+- **III-04 降维奇点平台（boss）**。连续主战甲板由内外切片勾勒，两条外侧退路以加宽的南北开口接入中轴，低对比度标线提示纵向通路。折叠承力板与悬浮扁平残片位于舷外。沿用终章 Boss 波次、裂隙扫掠和坍缩环预警。[Blender 源文件](../art/blender/iii04_dimensional_singularity.blend) · [运行时 GLB](../assets/models/iii04_dimensional_singularity.glb)。地板使用 ambientCG CC0 的 MetalPlates001（512px），折叠甲板和切片残骸由项目制作。
+
+三章 12 座场地已接入战斗包装。第三章在桌面 Mobile、Compatibility 和关闭阴影的 Compatibility 检查了实战机位与机关叠加，并验证安全锚区到主要退路之间的通行。黑域说明绘制在半透明机关之上，耀斑倒计时保留最高文字层级。Android 真机的可读性、帧率与发热待验。
 
 ## 4. Blender 制作与资源策略
 
