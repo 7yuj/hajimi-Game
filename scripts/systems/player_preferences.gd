@@ -2,15 +2,19 @@ extends RefCounted
 
 const Graphics := preload("res://scripts/systems/graphics_settings.gd")
 const PATH := "user://player_preferences.cfg"
+static var config_path: String = PATH
 const AUDIO_BUSES := [&"Master", &"Music", &"SFX"]
 const FPS_LIMITS := [0, 30, 60]
+
+static var field_guide_seen: bool = false
 
 
 static func restore() -> void:
 	var config := ConfigFile.new()
-	if config.load(PATH) != OK:
+	if config.load(config_path) != OK:
 		return
 	Graphics.low_quality = bool(config.get_value("display", "low_quality", false))
+	field_guide_seen = bool(config.get_value("onboarding", "field_guide_seen", false))
 	var fps := int(config.get_value("display", "fps", Engine.max_fps))
 	if fps in FPS_LIMITS:
 		Engine.max_fps = fps
@@ -27,6 +31,7 @@ static func restore() -> void:
 static func save() -> Error:
 	var config := ConfigFile.new()
 	config.set_value("display", "low_quality", Graphics.low_quality)
+	config.set_value("onboarding", "field_guide_seen", field_guide_seen)
 	config.set_value("display", "fps", Engine.max_fps)
 	if not OS.has_feature("mobile") and DisplayServer.get_name() != "headless":
 		config.set_value("display", "vsync", DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED)
@@ -34,7 +39,7 @@ static func save() -> Error:
 	for bus in AUDIO_BUSES:
 		config.set_value("audio", bus, get_volume(bus))
 	config.set_value("audio", "muted", is_muted())
-	return config.save(PATH)
+	return config.save(config_path)
 
 
 static func get_volume(bus: StringName) -> float:

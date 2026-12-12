@@ -23,6 +23,7 @@ func _run_all() -> void:
 		return
 
 	SaveManager.save_path = _temp.get_current_dir().path_join("whitebox.dat")
+	preload("res://scripts/systems/player_preferences.gd").config_path = _temp.get_current_dir().path_join("whitebox_prefs.cfg")
 	SaveManager.load_state()
 	GameManager.restore_run()
 
@@ -39,6 +40,7 @@ func _run_all() -> void:
 	await _test_v2_second_chapter_arenas()
 	await _test_v2_third_chapter_arenas()
 	await _test_v2_vfx_system()
+	await _test_field_guide_ui()
 
 	print("Whitebox headless: %d checks, %d failures" % [_checks, _failures])
 	_temp = null
@@ -1338,6 +1340,79 @@ func _test_v2_vfx_system() -> void:
 	_expect(not end_main.is_end_transition_pending() and end_main.menus.visible and GameManager.get_run_state().is_empty(),
 		"real Main settles defeat cleanly once after player death VFX window")
 	end_main.queue_free()
+	await get_tree().process_frame
+
+
+func _test_field_guide_ui() -> void:
+	# First-run ConfirmDeparture -> GuideBack -> ConfirmDeparture -> GuideContinue -> Star Map OpenFieldGuide -> 2nd run direct start
+	var prefs := preload("res://scripts/systems/player_preferences.gd")
+	var prev_seen: bool = prefs.field_guide_seen
+	GameManager.finish_run(false)
+	prefs.field_guide_seen = false
+	var guide_main := MainScene.instantiate()
+	get_tree().root.add_child(guide_main)
+	guide_main.menus.allow_headless_first_run_guide = true
+	await get_tree().process_frame
+	var prep_guide_btn: Node = guide_main.menus.find_child("OpenFieldGuide", true, false)
+	var launch_btn := guide_main.menus.find_child("ConfirmDeparture", true, false) as Button
+	_expect(prep_guide_btn is Button and launch_btn != null, "prep screen exposes OpenFieldGuide and ConfirmDeparture buttons")
+
+	# 1st click opens first-run battlefield guide instead of starting run immediately
+	launch_btn.pressed.emit()
+	await get_tree().process_frame
+	var cards_row: Node = guide_main.menus.find_child("GuideCards", true, false)
+	var back_btn := guide_main.menus.find_child("GuideBack", true, false) as Button
+	var go_btn := guide_main.menus.find_child("GuideContinue", true, false) as Button
+	_expect(cards_row != null and cards_row.get_child_count() == 3 and back_btn != null and go_btn != null and GameManager.get_run_state().is_empty(),
+		"first ConfirmDeparture opens 3-card battlefield guide before starting run")
+
+	# Clicking GuideBack returns to prep screen without setting field_guide_seen
+	back_btn.pressed.emit()
+	await get_tree().process_frame
+	launch_btn = guide_main.menus.find_child("ConfirmDeparture", true, false) as Button
+	_expect(not prefs.field_guide_seen and launch_btn != null and GameManager.get_run_state().is_empty(),
+		"GuideBack returns to prep screen with field_guide_seen still false")
+
+	# Confirming guide marks field_guide_seen, persists to isolated temp prefs file, starts run, and lands on Star Map with OpenFieldGuide
+	launch_btn.pressed.emit()
+	await get_tree().process_frame
+	go_btn = guide_main.menus.find_child("GuideContinue", true, false) as Button
+	go_btn.pressed.emit()
+	await get_tree().process_frame
+	var map_guide_btn := guide_main.menus.find_child("OpenFieldGuide", true, false) as Button
+	_expect(prefs.config_path != prefs.PATH and FileAccess.file_exists(prefs.config_path),
+		"whitebox field guide test writes only to isolated temp preferences path")
+	prefs.field_guide_seen = false
+	prefs.restore()
+	_expect(prefs.field_guide_seen and not GameManager.get_run_state().is_empty() and map_guide_btn != null,
+		"GuideContinue persists field_guide_seen across restore(), starts run, and Star Map exposes OpenFieldGuide")
+
+	# Re-opening guide from Star Map and closing returns to Star Map
+	map_guide_btn.pressed.emit()
+	await get_tree().process_frame
+	var reopen_cards: Node = guide_main.menus.find_child("GuideCards", true, false)
+	var close_btn := guide_main.menus.find_child("GuideContinue", true, false) as Button
+	_expect(reopen_cards != null and reopen_cards.get_child_count() == 3 and close_btn != null and guide_main.menus.find_child("GuideBack", true, false) == null,
+		"Star Map OpenFieldGuide opens reference guide cleanly")
+	close_btn.pressed.emit()
+	await get_tree().process_frame
+	_expect(guide_main.menus.find_child("ConfirmNavigation", true, false) != null,
+		"closing reference guide returns to Star Map")
+
+	# Subsequent run with field_guide_seen == true skips auto-popup and starts directly
+	GameManager.finish_run(false)
+	guide_main._refresh_from_state()
+	await get_tree().process_frame
+	var second_launch := guide_main.menus.find_child("ConfirmDeparture", true, false) as Button
+	second_launch.pressed.emit()
+	await get_tree().process_frame
+	_expect(not GameManager.get_run_state().is_empty() and guide_main.menus.find_child("GuideCards", true, false) == null,
+		"subsequent ConfirmDeparture skips first-run guide once field_guide_seen is true")
+
+	GameManager.finish_run(false)
+	prefs.field_guide_seen = prev_seen
+	prefs.save()
+	guide_main.queue_free()
 	await get_tree().process_frame
 
 

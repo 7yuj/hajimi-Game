@@ -60,6 +60,7 @@ func _ready() -> void:
 	InputRouter.touch_mode_changed.connect(func(_enabled: bool): _sync_menu_visibility())
 	menus.tech_research_requested.connect(_open_tech_research)
 	menus.back_to_map_requested.connect(func(): _refresh_from_state())
+	menus.field_guide_requested.connect(func(): menus.show_field_guide(func(): _refresh_from_state(), false))
 
 	_refresh_from_state()
 	_sync_menu_visibility()

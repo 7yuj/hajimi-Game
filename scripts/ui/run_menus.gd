@@ -14,6 +14,7 @@ signal return_title_requested
 signal replay_requested
 signal tech_research_requested(branch_id: String)
 signal back_to_map_requested
+signal field_guide_requested
 
 const Map := preload("res://scripts/systems/star_map.gd")
 const UI := preload("res://scripts/ui/ui_tokens.gd")
@@ -21,6 +22,8 @@ const Chart := preload("res://scripts/ui/expedition_chart.gd")
 const Warp := preload("res://scripts/ui/expedition_warp.gd")
 const Card := preload("res://scripts/ui/expedition_card.gd")
 const Chamfer := preload("res://scripts/ui/title_button.gd")
+const GuideCard := preload("res://scripts/ui/field_guide_card.gd")
+const Preferences := preload("res://scripts/systems/player_preferences.gd")
 const Graphics := preload("res://scripts/systems/graphics_settings.gd")
 const BOLD := preload("res://assets/fonts/hajimi-ui-bold.otf")
 const SPACE := preload("res://assets/ui/title/deep_space.jpg")
@@ -76,6 +79,7 @@ var _extent := Vector2(960, 550)
 var _return_action: Callable
 var _requested_focus: Control
 var _warp_key := ""
+var allow_headless_first_run_guide := false
 
 
 func _ready() -> void:
@@ -274,11 +278,126 @@ func show_prep_screen(choices: Array[Dictionary], meta: Dictionary, content: Res
 	home.name = "PrepHome"
 	var tech := _button(actions, "科技树 · 可用 %d 点" % int(meta.get("tech_points", 0)), func(): tech_research_requested.emit(_selected_weapon), 184)
 	tech.name = "OpenResearch"
+	var guide := _button(actions, "战场说明", func(): field_guide_requested.emit(), 126)
+	guide.name = "OpenFieldGuide"
 	_stretch(actions)
-	var launch := _button(actions, "确认出发", func(): start_run_requested.emit(_seed_value, _selected_tier, _selected_weapon), 170)
+	var launch := _button(actions, "确认出发", func():
+		if not Preferences.field_guide_seen and (DisplayServer.get_name() != "headless" or allow_headless_first_run_guide):
+			show_field_guide(func():
+				Preferences.field_guide_seen = true
+				var save_err := Preferences.save()
+				if save_err != OK:
+					push_warning("Unable to save field guide preference: %s" % error_string(save_err))
+				start_run_requested.emit(_seed_value, _selected_tier, _selected_weapon)
+			, true, func(): show_prep_screen(choices, meta, content, _seed_value, note))
+		else:
+			start_run_requested.emit(_seed_value, _selected_tier, _selected_weapon)
+	, 170)
 	launch.name = "ConfirmDeparture"
 	if selected != null:
 		_grab(selected)
+
+
+func show_field_guide(on_continue: Callable, is_first_time: bool = false, on_back: Callable = Callable()) -> void:
+	var heading := "战场信号与机关说明"
+	_screen("guide", heading, Vector2(1224, 672))
+	_panel.self_modulate = Color(1.0, 1.0, 1.0, 1.0)
+
+	# 顶栏副标题与色标语义胶囊
+	var banner := _row(_body, 8)
+	var sub_txt := "首次出航简报 · 5 秒速读场景机关与战斗信号（之后不再自动弹出，整备页与星图可随时重看）" if is_first_time else "舰载战术图鉴 · 场景机关、敌人前摇与战斗色标速查"
+	banner.add_child(_label(sub_txt, 13, UI.SECONDARY, false))
+	_stretch(banner)
+
+	for pill_def in [
+		{"text": "冷 / 紫红 · 有利场域", "col": Color("#C4478F")},
+		{"text": "红 / 橙 · 必须躲避", "col": UI.RED},
+		{"text": "金橙 · 精英 / 暴击", "col": UI.AMBER},
+	]:
+		var pill := PanelContainer.new()
+		var pcol: Color = pill_def["col"]
+		var pstyle := StyleBoxFlat.new()
+		pstyle.bg_color = Color(pcol, 0.14)
+		pstyle.border_color = Color(pcol, 0.65)
+		pstyle.set_border_width_all(1)
+		pstyle.set_corner_radius_all(3)
+		pstyle.content_margin_left = 8
+		pstyle.content_margin_right = 8
+		pstyle.content_margin_top = 2
+		pstyle.content_margin_bottom = 2
+		pill.add_theme_stylebox_override("panel", pstyle)
+		pill.add_child(_label(String(pill_def["text"]), 12, pcol.lerp(UI.TEXT, 0.3), true))
+		banner.add_child(pill)
+
+	# 三栏实机图文战术卡
+	var cards_row := _row(_body, 12)
+	cards_row.name = "GuideCards"
+	cards_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var card_hazards := GuideCard.new()
+	cards_row.add_child(card_hazards)
+	card_hazards.setup(
+		"01", "环境机关与场域", "HAZARDS", Color("#C4478F"),
+		"res://assets/ui/guide/guide_hazards.jpg",
+		"实机 · 耀斑 / 失稳轨道 / 低光速黑域 / 重力波",
+		[
+			{"color": UI.MINT, "name": "安全锚区", "tag": "安全点", "desc": "出生保护圈，耀斑与失稳轨道不会落入圈内。"},
+			{"color": Color("#FF5920"), "name": "太阳耀斑", "tag": "必躲 · 可诱敌", "desc": "1.5s 后爆发灼烧，同时高额杀伤圈内小怪。"},
+			{"color": UI.RED, "name": "失稳轨道", "tag": "必躲 · 强击退", "desc": "红圈+准星，1.1s 后坠击轰炸并强力击退。"},
+			{"color": Color("#C4478F"), "name": "低光速黑域", "tag": "有利场域", "desc": "圈内小怪与敌弹减速 80%（Boss 最高 40%）。"},
+			{"color": Color("#AD47FF"), "name": "重力波", "tag": "顺向冲刺加速", "desc": "击退并打断非 Boss 前摇；顺向冲刺穿过可加速。"},
+		]
+	)
+
+	var card_read := GuideCard.new()
+	cards_row.add_child(card_read)
+	card_read.setup(
+		"02", "敌人前摇与轮廓", "READABILITY", UI.RED,
+		"res://assets/ui/guide/guide_readability.jpg",
+		"实机 · 接触阴影 / 轮廓光 / 扇形前摇 / Boss 填充预警",
+		[
+			{"color": UI.RED, "name": "扇形红条 / 枪口红点", "tag": "攻击前摇", "desc": "攻击前亮起，可预判走位或重力波打断（非 Boss）。"},
+			{"color": UI.RED, "name": "Boss 外推填充红条", "tag": "终段闪烁", "desc": "红条向外填满即发射，最后 0.15s 高亮闪烁。"},
+			{"color": UI.CYAN, "name": "青色轮廓 / 头顶环", "tag": "锁定标记", "desc": "浮游哨兵锁定目标，哨兵将优先集火该单位。"},
+			{"color": UI.AMBER, "name": "金橙轮廓 / 词缀环", "tag": "高危单位", "desc": "仅精英与 Boss 常开轮廓与词缀环，普怪不开。"},
+		]
+	)
+
+	var card_vfx := GuideCard.new()
+	cards_row.add_child(card_vfx)
+	card_vfx.setup(
+		"03", "战斗反馈与武器特效", "COMBAT VFX", UI.CYAN,
+		"res://assets/ui/guide/guide_combat.jpg",
+		"实机 · 连锁电弧 / 降维力场 / 闪白 / 伤害数字 / 换弹环",
+		[
+			{"color": UI.AMBER, "name": "伤害数字与闪白", "tag": "暴击顿帧", "desc": "冷白为普攻，金橙大字为暴击并触发顿帧震屏。"},
+			{"color": UI.CYAN, "name": "脚下青环 / 青边溶解", "tag": "换弹与击杀", "desc": "脚下青环显示换弹进度，击杀触发 3D 溶解。"},
+			{"color": Color("#BFE0FF"), "name": "降维网格 / 奇点紫环", "tag": "武器控场", "desc": "二向网格减速敌人，奇点球先聚怪再终爆。"},
+			{"color": UI.GOLD, "name": "低画质模式保障", "tag": "预警 100% 保留", "desc": "低画质仅关阴影与次要粒子，预警轮廓全保留。"},
+		]
+	)
+
+	_rule(_body)
+	var actions := _row(_body)
+	if is_first_time:
+		var back_cb := on_back if on_back.is_valid() else on_continue
+		_return_action = back_cb
+		var back_btn := _button(actions, "返回整备", back_cb, 145)
+		back_btn.name = "GuideBack"
+		_stretch(actions)
+		actions.add_child(_label("首次出航后自动记住，不再重复弹出", 13, UI.MUTED))
+		var go_btn := _button(actions, "已知晓，确认出发", on_continue, 196)
+		go_btn.name = "GuideContinue"
+		_grab(go_btn)
+	else:
+		_return_action = on_continue
+		actions.add_child(_label("提示：战斗中随时可点击右上角「画质」按钮切换高 / 低画质档", 13, UI.SECONDARY))
+		_stretch(actions)
+		var close_btn := _button(actions, "返回", on_continue, 150)
+		close_btn.name = "GuideContinue"
+		(close_btn as Chamfer).accent = UI.CYAN
+		_grab(close_btn)
+	_modal_in(8.0)
 
 
 func show_star_map(run: Dictionary, weapon_label: String, weapon_display_name: String = "", note: String = "") -> void:
@@ -337,6 +456,8 @@ func show_star_map(run: Dictionary, weapon_label: String, weapon_display_name: S
 	_button(actions, "返回主菜单", func(): return_title_requested.emit(), 145)
 	var research := _button(actions, "科技树", func(): tech_research_requested.emit(String(run["weapon_id"])), 112)
 	research.name = "OpenResearch"
+	var map_guide := _button(actions, "战场说明", func(): field_guide_requested.emit(), 126)
+	map_guide.name = "OpenFieldGuide"
 	_stretch(actions)
 	var retreat := _button(actions, "提前返航", show_retreat_confirmation, 155)
 	retreat.name = "RequestRetreat"
