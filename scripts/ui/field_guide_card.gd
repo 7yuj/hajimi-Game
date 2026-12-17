@@ -54,7 +54,7 @@ func setup(index_tag: String, title_text: String, eng_tag: String, accent_color:
 	var b_lbl := Label.new()
 	b_lbl.text = index_tag
 	b_lbl.add_theme_font_override("font", BOLD)
-	b_lbl.add_theme_font_size_override("font_size", UI.font_size(12))
+	b_lbl.add_theme_font_size_override("font_size", 12 if is_mobile else UI.font_size(12))
 	b_lbl.add_theme_color_override("font_color", _accent)
 	badge.add_child(b_lbl)
 	head.add_child(badge)
@@ -62,7 +62,7 @@ func setup(index_tag: String, title_text: String, eng_tag: String, accent_color:
 	var t_lbl := Label.new()
 	t_lbl.text = title_text
 	t_lbl.add_theme_font_override("font", BOLD)
-	t_lbl.add_theme_font_size_override("font_size", UI.font_size(17))
+	t_lbl.add_theme_font_size_override("font_size", 18 if is_mobile else UI.font_size(17))
 	t_lbl.add_theme_color_override("font_color", UI.TEXT)
 	head.add_child(t_lbl)
 
@@ -72,12 +72,12 @@ func setup(index_tag: String, title_text: String, eng_tag: String, accent_color:
 
 	var e_lbl := Label.new()
 	e_lbl.text = eng_tag
-	e_lbl.add_theme_font_size_override("font_size", UI.font_size(11))
+	e_lbl.add_theme_font_size_override("font_size", 11 if is_mobile else UI.font_size(11))
 	e_lbl.add_theme_color_override("font_color", Color(_accent, 0.72))
 	head.add_child(e_lbl)
 
 	# 实机预览图视口（2.4:1 宽幅定向取景 + 细发光边 + 四角瞄准框 + 底部半透说明条）
-	var shot_h := 116 if is_mobile else 146
+	var shot_h := 106 if is_mobile else 146
 	var shot_box := PanelContainer.new()
 	shot_box.custom_minimum_size = Vector2(0, shot_h)
 	shot_box.clip_contents = true
@@ -121,9 +121,11 @@ func setup(index_tag: String, title_text: String, eng_tag: String, accent_color:
 
 	var cap_lbl := Label.new()
 	cap_lbl.text = caption
-	cap_lbl.add_theme_font_size_override("font_size", UI.font_size(11))
+	cap_lbl.add_theme_font_size_override("font_size", 12 if is_mobile else UI.font_size(11))
 	cap_lbl.add_theme_color_override("font_color", Color("#dce4f5", 0.92))
 	cap_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	cap_lbl.clip_text = true
+	cap_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	cap_lbl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	cap_lbl.offset_left = 8.0
 	cap_lbl.offset_right = -8.0

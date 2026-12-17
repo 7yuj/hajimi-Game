@@ -1,4 +1,6 @@
 extends CharacterBody3D
+
+const Balance = preload("res://scripts/systems/balance_config.gd")
 ## 3D 敌方单位：近战突袭、远程弹幕、词缀精英与多阶段 Boss（含控制抗性）。
 
 signal killed(enemy: Node3D, by_hazard: bool)
@@ -14,10 +16,10 @@ const ProjectileScene := preload("res://scenes/weapons/projectile_3d.tscn")
 
 var archetype: String = "rusher" # "rusher", "sentinel", "elite", "boss"
 var is_boss: bool = false
-var max_hp: float = 42.0
-var hp: float = 42.0
-var move_speed: float = 4.6
-var hit_radius: float = 0.65
+var max_hp: float
+var hp: float
+var move_speed: float
+var hit_radius: float
 var arena_half: float = 13.0
 
 var pull_resistance_scale: float = 1.0
@@ -32,6 +34,14 @@ var _control_taken := 1.0
 var _hazard_taken := 1.0
 
 var arena: Node = null
+var vulnerable := 0.0
+var vulnerable_left := 0.0
+var root_left := 0.0
+var stagger_left := 0.0
+var slow_left := 0.0
+var skill_slow := 0.0
+var collision_window := 0.0
+var collision_start := Vector3.ZERO
 var is_dead: bool = false
 
 var _shoot_timer: float = 1.2
@@ -50,11 +60,11 @@ var _has_affixes: bool = false
 var _contact_shadow: MeshInstance3D = null
 
 # 敌人开火/近战前摇状态（V2 机制改动：计入原周期，可被 interrupt_cast 打断，低画质保留）
-const MELEE_WINDUP_SECONDS := 0.30
-const MELEE_TOTAL_CYCLE := 0.65
-const MELEE_START_REACH := 0.58
-const MELEE_HIT_REACH := 0.68
-const MELEE_ARC_HALF_ANGLE_DEG := 55.0
+static var MELEE_WINDUP_SECONDS := float(Balance.units.melee.windup_seconds)
+static var MELEE_TOTAL_CYCLE := float(Balance.units.melee.total_cycle)
+static var MELEE_START_REACH := float(Balance.units.melee.start_reach)
+static var MELEE_HIT_REACH := float(Balance.units.melee.hit_reach)
+static var MELEE_ARC_HALF_ANGLE_DEG := float(Balance.units.melee.arc_half_angle_deg)
 
 var _is_winding_up: bool = false
 var _windup_timer: float = 0.0
@@ -69,52 +79,28 @@ var _speed_trail: CPUParticles3D = null
 
 
 func configure(kind: String, strength_pct: int, affixes: Array, arena_node: Node,
-		boss_id: String = "", chapter: int = 1, visual: Array = []) -> void:
+		boss_id: String = "", chapter: int = 1, visual: Array = [], damage_pct: int = 100, threat: int = 0) -> void:
 	archetype = kind
 	is_boss = kind == "boss"
 	arena = arena_node
-	var scale_mult := float(strength_pct) / 100.0
-	match kind:
-		"rusher":
-			max_hp = 38.0 * scale_mult
-			move_speed = 5.2
-			hit_radius = 0.6
-		"sentinel":
-			max_hp = 44.0 * scale_mult
-			move_speed = 3.4
-			hit_radius = 0.65
-		"elite":
-			max_hp = 125.0 * scale_mult
-			move_speed = 4.2
-			hit_radius = 0.85
-			pull_resistance_scale = 0.75
-			knockback_resistance_scale = 0.65
-		"interceptor":
-			max_hp = 28.0 * scale_mult
-			move_speed = 7.0
-			hit_radius = 0.48
-		"warden":
-			max_hp = 78.0 * scale_mult
-			move_speed = 3.0
-			hit_radius = 0.80
-			pull_resistance_scale = 0.70
-			knockback_resistance_scale = 0.70
-		"artillery":
-			max_hp = 53.0 * scale_mult
-			move_speed = 2.7
-			hit_radius = 0.68
-		"boss":
-			boss_ai = BossAI.new(boss_id)
-			boss_ai.phase_changed.connect(_on_boss_phase_changed)
-			boss_display_name = boss_ai.profile["name"]
-			max_hp = float(boss_ai.profile["hp"]) * scale_mult
-			move_speed = float(boss_ai.profile["speed"])
-			hit_radius = 1.25
+	var scaling := Balance.scaling(chapter, threat, strength_pct, damage_pct)
+	var row: Dictionary = Balance.units.enemies[kind]
+	max_hp = float(Balance.units.base_hp) * float(row.hp_ratio) * scaling.x
+	hit_radius = row.radius
+	pull_resistance_scale = row.pull
+	knockback_resistance_scale = row.knockback
+	if is_boss:
+		boss_ai = BossAI.new(boss_id)
+		boss_ai.phase_changed.connect(_on_boss_phase_changed)
+		boss_display_name = boss_ai.profile["name"]
+		move_speed = boss_ai.profile["speed"]
+	else:
+		move_speed = row.speed
 
 	var effect := Encounters.affix_modifiers(affixes)
 	max_hp *= float(effect["health"])
 	move_speed *= float(effect["movement"])
-	_damage_scale = (1.0 + maxf(strength_pct - 100, 0) / 250.0) * float(effect["damage"])
+	_damage_scale = scaling.y * float(effect["damage"])
 	_cadence_scale = float(effect["cadence"])
 	_damage_taken = float(effect["damage_taken"])
 	_control_taken = float(effect["control_taken"])
@@ -196,6 +182,7 @@ func _build_visuals(chapter_model: Array) -> void:
 
 	if _has_affixes:
 		var aura := MeshInstance3D.new()
+		aura.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		aura.name = "AffixAura"
 		aura.set_meta(&"vfx_ignore", true)
 		var torus := TorusMesh.new()
@@ -252,10 +239,22 @@ func _physics_process(delta: float) -> void:
 	if not is_instance_valid(player):
 		return
 
+	vulnerable_left = maxf(0,vulnerable_left-delta)
+	if not vulnerable_left:
+		vulnerable = 0
+	slow_left = maxf(0,slow_left-delta)
+	stagger_left = maxf(0,stagger_left-delta)
+	root_left = maxf(0,root_left-delta)
+	if stagger_left > 0 and not is_boss:
+		return
 	var speed_mult := 1.0
 	if arena.has_method("get_enemy_speed_multiplier_at"):
 		speed_mult = float(arena.get_enemy_speed_multiplier_at(global_position, is_boss))
 
+	if slow_left > 0:
+		speed_mult *= 1.0-skill_slow
+	if arena.has_method("skill_field_scale"):
+		speed_mult *= arena.skill_field_scale(global_position, false)
 	var to_player := Vector3(player.global_position.x - global_position.x, 0.0, player.global_position.z - global_position.z)
 	var dist := to_player.length()
 	var dir := to_player.normalized() if dist > 0.05 else Vector3.FORWARD
@@ -267,9 +266,21 @@ func _physics_process(delta: float) -> void:
 		speed_mult = lerpf(1.0, speed_mult, boss_ai.control_scale("slow"))
 		_tick_boss(delta * speed_mult * _cadence_scale, dir)
 	var steering := Vector3.ZERO if (_is_winding_up or _melee_winding_up) else _movement(dir, dist)
-	velocity = steering * move_speed * speed_mult + _external_velocity
+	velocity = Vector3.ZERO if root_left > 0 else steering * move_speed * speed_mult + _external_velocity
 	_external_velocity = _external_velocity.lerp(Vector3.ZERO, clampf(delta * 6.0, 0.0, 1.0))
 	move_and_slide()
+	if collision_window > 0 and arena.get("skills") != null:
+		collision_window -= delta
+		if global_position.distance_to(collision_start) > 0.01:
+			if absf(global_position.x) >= arena_half or absf(global_position.z) >= arena_half or get_slide_collision_count() > 0:
+				arena.skill_collision(self)
+			else:
+				for other in arena.get_living_enemies():
+					if other != self and other.global_position.distance_to(global_position) <= other.hit_radius + hit_radius:
+						arena.skill_collision(self)
+						break
+			if is_dead:
+				return
 	global_position.x = clampf(global_position.x, -arena_half, arena_half)
 	global_position.z = clampf(global_position.z, -arena_half, arena_half)
 	global_position.y = 0.0
@@ -300,13 +311,13 @@ func _physics_process(delta: float) -> void:
 				var in_range := dist <= hit_radius + MELEE_HIT_REACH
 				var in_arc := dist <= 0.15 or swing_dir.dot(dir) >= cos(deg_to_rad(MELEE_ARC_HALF_ANGLE_DEG))
 				if in_range and in_arc and player.has_method("take_damage"):
-					player.take_damage(12.0 * _damage_scale, false)
+					player.take_damage(Balance.units.contact_damage * _damage_scale, false)
 		elif dist <= hit_radius + MELEE_START_REACH and _contact_timer <= 0.0:
 			_begin_melee_windup(dir)
 	elif dist <= hit_radius + 0.55 and _contact_timer <= 0.0:
-		_contact_timer = 0.65
+		_contact_timer = MELEE_TOTAL_CYCLE
 		if player.has_method("take_damage"):
-			player.take_damage((18.0 if is_boss else 12.0) * _damage_scale, false)
+			player.take_damage((Balance.units.boss_contact_damage if is_boss else Balance.units.contact_damage) * _damage_scale, false)
 
 	if archetype in ["sentinel", "elite", "warden", "artillery"]:
 		if _is_winding_up:
@@ -345,19 +356,13 @@ func _movement(dir: Vector3, distance: float) -> Vector3:
 
 
 func _ranged_windup_seconds() -> float:
-	match archetype:
-		"sentinel":
-			return 0.40
-		"elite":
-			return 0.45
-		"warden", "artillery":
-			return 0.50
-		_:
-			return 0.0
+	if archetype in Balance.units.ranged:
+		return Balance.units.ranged[archetype].windup
+	return 0.0
 
 
 func _begin_ranged_windup(dir: Vector3) -> void:
-	_windup_duration = _ranged_windup_seconds()
+	_windup_duration = _ranged_windup_seconds() * (arena.skill_windup_scale(self) if arena.has_method("skill_windup_scale") else 1.0)
 	if _windup_duration <= 0.0:
 		_fire_pattern(dir)
 		return
@@ -385,6 +390,7 @@ func _build_ranged_windup_visual() -> void:
 
 	if archetype == "sentinel":
 		var orb := MeshInstance3D.new()
+		orb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		orb.name = "ChargeOrb"
 		var sph := SphereMesh.new()
 		sph.radius = 0.24
@@ -395,27 +401,16 @@ func _build_ranged_windup_visual() -> void:
 		orb.scale = Vector3(0.28, 0.28, 0.28)
 		_windup_visual.add_child(orb)
 	else:
-		var count := 3
-		var arc_deg := 44.0
-		var strip_len := 7.2
-		match archetype:
-			"elite":
-				count = 3
-				arc_deg = 27.5
-				strip_len = 8.0
-			"warden":
-				count = 3
-				arc_deg = 44.0
-				strip_len = 7.2
-			"artillery":
-				count = 4
-				arc_deg = 56.0
-				strip_len = 8.6
+		var attack: Dictionary = Balance.units.ranged[archetype]
+		var count := int(attack.orbs)
+		var arc_deg := float(attack.arc)
+		var strip_len := 8.0 if archetype == "elite" else (8.6 if archetype == "artillery" else 7.2)
 		var arc_rad := deg_to_rad(arc_deg)
 		var divisor := float(maxi(1, count - 1))
 		for i in count:
 			var sdir := _windup_dir.rotated(Vector3.UP, -arc_rad * 0.5 + arc_rad * float(i) / divisor)
 			var strip := MeshInstance3D.new()
+			strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			var box := BoxMesh.new()
 			box.size = Vector3(0.24, 0.035, strip_len)
 			strip.mesh = box
@@ -457,7 +452,7 @@ func _clear_ranged_windup() -> void:
 
 func _begin_melee_windup(dir: Vector3) -> void:
 	_melee_winding_up = true
-	_melee_windup_timer = MELEE_WINDUP_SECONDS
+	_melee_windup_timer = MELEE_WINDUP_SECONDS * (arena.skill_windup_scale(self) if arena.has_method("skill_windup_scale") else 1.0)
 	_melee_dir = Vector3(dir.x, 0.0, dir.z).normalized()
 	if _melee_dir.length_squared() < 0.001:
 		_melee_dir = Vector3.FORWARD
@@ -480,6 +475,7 @@ func _begin_melee_windup(dir: Vector3) -> void:
 		var ang := deg_to_rad(-36.0 + 36.0 * float(i))
 		var adir := _melee_dir.rotated(Vector3.UP, ang)
 		var seg := MeshInstance3D.new()
+		seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var box := BoxMesh.new()
 		box.size = Vector3(0.46, 0.04, 0.16)
 		seg.mesh = box
@@ -515,19 +511,12 @@ func _clear_melee_windup() -> void:
 
 func _fire_pattern(dir: Vector3) -> void:
 	# 前摇计入原射击周期，不额外拉长总周期
-	match archetype:
-		"sentinel":
-			_shoot_timer = maxf(1.65 - 0.40, 0.15)
-			_spawn_orb(dir, 10.0)
-		"elite":
-			_shoot_timer = maxf(1.45 - 0.45, 0.15)
-			_fire_arc(dir, 3, 27.5, 12.0)
-		"warden":
-			_shoot_timer = maxf(2.30 - 0.50, 0.15)
-			_fire_arc(dir, 3, 44.0, 9.0)
-		"artillery":
-			_shoot_timer = maxf(2.40 - 0.50, 0.15)
-			_fire_arc(dir, 4, 56.0, 9.0)
+	var shot: Dictionary = Balance.units.ranged[archetype]
+	_shoot_timer = maxf(shot.cycle - shot.windup, 0.15)
+	if shot.orbs == 1:
+		_spawn_orb(dir, shot.damage)
+	else:
+		_fire_arc(dir, int(shot.orbs), shot.arc, shot.damage)
 
 
 func _on_boss_phase_changed(new_phase: int) -> void:
@@ -559,7 +548,7 @@ func _tick_boss(delta: float, direction: Vector3) -> void:
 			var attack: Dictionary = BossAI.ATTACKS[boss_ai.pattern]
 			var aim := boss_ai.aim.rotated(Vector3.UP, deg_to_rad(float(attack.get("offset", 0.0))))
 			_external_velocity += boss_ai.aim * float(attack.get("impulse", 0.0))
-			_fire_arc(aim, attack["orbs"], attack["arc"], attack["damage"])
+			_fire_arc(aim, int(attack["orbs"]), attack["arc"], attack["damage"])
 
 
 func _fire_arc(dir: Vector3, count: int, arc_degrees: float, damage: float) -> void:
@@ -607,6 +596,7 @@ func apply_mark(seconds: float) -> void:
 	mark_timer = maxf(mark_timer, seconds)
 	if _mark_ring == null:
 		_mark_ring = MeshInstance3D.new()
+		_mark_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_mark_ring.name = "MarkRing"
 		_mark_ring.set_meta(&"vfx_ignore", true)
 		var torus := TorusMesh.new()
@@ -643,7 +633,7 @@ func take_damage(amount: float, impulse: Vector3 = Vector3.ZERO, by_hazard: bool
 		return
 	if arena != null and arena.has_method("is_combat_locked") and arena.is_combat_locked():
 		return
-	var dmg := amount * _damage_taken * (flare_damage_scale if by_hazard else 1.0)
+	var dmg := amount * (1.0 if by_hazard else 1.0+vulnerable) * _damage_taken * (flare_damage_scale if by_hazard else 1.0)
 	hp = maxf(hp - dmg, 0.0)
 	if hp > 0.0:
 		var flash_dur := 0.08 if is_boss else (0.10 if archetype == "elite" else 0.06)
@@ -652,9 +642,11 @@ func take_damage(amount: float, impulse: Vector3 = Vector3.ZERO, by_hazard: bool
 	VfxManager.spawn_damage_number(global_position + Vector3(0.0, hit_radius + 0.95, 0.0), dmg, is_crit)
 	# 仅在存活时推进阶段转换，防止致命一击同时触发 Boss 换阶段演出
 	if is_boss and hp > 0.0:
+		if arena.get("skills") != null:
+			arena.skills.boss_changed(self)
 		boss_ai.update_health(hp / max_hp)
 		_update_boss_resistance()
-	if impulse.length() > 0.01:
+	if impulse.length() > 0.01 and not is_boss:
 		apply_knockback(impulse)
 	if hp > 0.0 and hp <= max_hp * 0.5 and _transform_clip != &"":
 		_transform_player.play(_transform_clip)

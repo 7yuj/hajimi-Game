@@ -5,6 +5,11 @@ const EMPTY := preload("res://ui/theme/empty_button.tres")
 
 var _face: Control
 var danger := false
+var highlighted := false:
+	set(value):
+		highlighted = value
+		if _face != null:
+			_face.queue_redraw()
 var accent := UI.AMBER:
 	set(value):
 		accent = value
@@ -33,7 +38,7 @@ func _notification(what: int) -> void:
 
 func _draw_face() -> void:
 	var hovered := is_hovered()
-	var emphasized := (has_focus() or (danger and hovered)) and not disabled
+	var emphasized := (has_focus() or highlighted or (danger and hovered)) and not disabled
 	var ink := UI.MUTED.lerp(UI.CYAN, 0.35)
 	var fill := Color(UI.PANEL, 0.86)
 	if hovered or button_pressed:

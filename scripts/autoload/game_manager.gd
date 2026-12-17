@@ -1,4 +1,6 @@
 extends Node
+
+const Balance = preload("res://scripts/systems/balance_config.gd")
 ## Scene-facing entry points for chapter, node, quest and card transitions.
 
 const Map = preload("res://scripts/systems/star_map.gd")
@@ -8,7 +10,7 @@ const Store = preload("res://scripts/autoload/save_manager.gd")
 
 enum StarMapTier { WHITE, GREEN, GOLD, RED }
 
-const GOLD_CARD_INTERVAL := 4
+static var GOLD_CARD_INTERVAL := int(Balance.growth.cards.interval)
 
 @export var content: Content = preload("res://scripts/resources/mvp/run_content.tres")
 
@@ -37,6 +39,22 @@ var red_map_unlocked: bool:
 
 
 func _ready() -> void:
+	if (content.map_qualities.size() != StarMapTier.size() or content.weapon_quality == null
+			or content.weapon_quality.names.size() != content.weapon_quality.subtiers.size()
+			or content.weapon_quality.max_upgrade_steps() < 0):
+		push_error("Invalid V3 map or weapon quality resources")
+		get_tree().quit(1)
+		return
+	for quality in content.map_qualities:
+		for id in quality.enemy_affix_weights:
+			if id not in Balance.units.affixes or quality.enemy_affix_weights[id] <= 0:
+				push_error("Invalid affix pool: " + str(id))
+				get_tree().quit(1)
+				return
+		if quality.enemy_strength_percent <= 0 or quality.enemy_damage_percent <= 0:
+			push_error("Missing V3 map multipliers: " + quality.display_name)
+			get_tree().quit(1)
+			return
 	if state_store == null:
 		state_store = get_node("/root/SaveManager") as Store
 	restore_run()
@@ -65,10 +83,14 @@ func start_choices(seed_value: int) -> Array[Dictionary]:
 	return choices
 
 
-func begin_run(seed_value: int, tier: int, weapon_id: String) -> Error:
+func begin_run(seed_value: int, tier: int, weapon_id: String, secondary_weapon_id: String = "") -> Error:
 	if not _run.is_empty():
 		return ERR_ALREADY_IN_USE
 	if tier not in Map.start_options() or not content.has_weapon(weapon_id):
+		return ERR_INVALID_PARAMETER
+	var owned: Array = state_store.meta_data.owned_weapons
+	if weapon_id not in owned or (not secondary_weapon_id.is_empty() and (
+			secondary_weapon_id == weapon_id or secondary_weapon_id not in owned or not content.has_weapon(secondary_weapon_id))):
 		return ERR_INVALID_PARAMETER
 	var map := Map.generate(content, seed_value, 1, tier)
 	if map.is_empty():
@@ -78,6 +100,10 @@ func begin_run(seed_value: int, tier: int, weapon_id: String) -> Error:
 		"seed": seed_value,
 		"started_at_unix": int(Time.get_unix_time_from_system()),
 		"weapon_id": weapon_id,
+		"secondary_weapon_id": secondary_weapon_id,
+		"active_slot": "primary",
+		"chapter2_secondary_hit": false,
+		"threat_level": Balance.threat_level(state_store.meta_data["tech_spent"]),
 		"maps": [map],
 		"red_eligible": red_map_unlocked,
 		"cleared_nodes": [],
@@ -92,6 +118,69 @@ func begin_run(seed_value: int, tier: int, weapon_id: String) -> Error:
 	return _commit(next)
 
 
+# Older expeditions catch up missing chapter choices before entering the map.
+func leap_choices() -> Array:
+	if _run.is_empty() or not _run.pending_cards.is_empty():
+		return []
+	var earned := mini(2, current_chapter - 1 + int(Map.BOSS in _run.cleared_nodes))
+	var selected: Array = _run.get("skills", {}).get("leaps", [])
+	if selected.size() >= earned:
+		return []
+	return ["passive", "active", "ultimate"].filter(func(slot): return slot not in selected)
+
+
+func choose_leap(slot: String) -> Error:
+	if slot not in leap_choices():
+		return ERR_UNAVAILABLE
+	var next := get_run_state()
+	var state: Dictionary = next.get("skills", {})
+	var slots: Array = state.get("leaps", [])
+	slots.append(slot)
+	state.leaps = slots
+	if slot == "active":
+		if state.has("primary"):
+			_grant_leaped_capacity(state.primary, next.weapon_id)
+			var secondary: String = next.get("secondary_weapon_id", "")
+			if not secondary.is_empty():
+				_grant_leaped_capacity(state.secondary, secondary)
+		else:
+			_grant_leaped_capacity(state, next.weapon_id)
+	next.skills = state
+	return _commit(next)
+
+
+static func _grant_leaped_capacity(slot: Dictionary, id: String) -> void:
+	if slot.has("charges"):
+		slot.charges += Balance.skill_capacity(id, true) - Balance.skill_capacity(id, false)
+
+
+func checkpoint_awakening(state: Dictionary) -> Error:
+	if current_chapter != 3 or not can_enter_node(Map.BOSS) or not state.get("awakened", false):
+		return ERR_UNAVAILABLE
+	return checkpoint_combat(state, true)
+
+
+func checkpoint_combat(state: Dictionary, immediate := false) -> Error:
+	if not _can_progress():
+		return ERR_UNAVAILABLE
+	var next := get_run_state()
+	_apply_combat_state(next, state)
+	if immediate:
+		return _commit(next)
+	var error := state_store.queue_combat_checkpoint(next)
+	if error == OK:
+		_run = next
+	return error
+
+
+static func _apply_combat_state(run: Dictionary, state: Dictionary) -> void:
+	run.skills = state.duplicate(true)
+	run.active_slot = run.skills.get("active_slot", run.get("active_slot", "primary"))
+	run.chapter2_secondary_hit = run.get("chapter2_secondary_hit", false) or run.skills.get("chapter2_secondary_hit", false)
+	run.skills.erase("active_slot")
+	run.skills.erase("chapter2_secondary_hit")
+
+
 func next_chapter_choices() -> Array[int]:
 	if _run.is_empty() or Map.BOSS not in _run["cleared_nodes"] or not _run["pending_cards"].is_empty():
 		return []
@@ -99,7 +188,7 @@ func next_chapter_choices() -> Array[int]:
 
 
 func advance_chapter(tier: int) -> Error:
-	if tier not in next_chapter_choices():
+	if not leap_choices().is_empty() or tier not in next_chapter_choices():
 		return ERR_UNAVAILABLE
 	var map := Map.generate(content, _run["seed"], current_chapter + 1, tier)
 	if map.is_empty():
@@ -118,7 +207,7 @@ func can_enter_node(node_id: String) -> bool:
 	return Map.can_enter(_map(), _run["cleared_nodes"], node_id)
 
 
-func clear_node(node_id: String) -> Error:
+func clear_node(node_id: String, skill_state: Dictionary = {}) -> Error:
 	if not _can_progress():
 		return ERR_UNAVAILABLE
 	if node_id in _run["cleared_nodes"]:
@@ -131,8 +220,12 @@ func clear_node(node_id: String) -> Error:
 		return ERR_INVALID_PARAMETER
 
 	var next := get_run_state()
+	if not skill_state.is_empty():
+		_apply_combat_state(next, skill_state)
 	next["cleared_nodes"].append(node_id)
 	next["earned_tech_points"] += Rewards.clear_points(map, kind)
+	if kind == Map.BOSS and current_chapter == Map.ELITE_COUNTS.size():
+		next["earned_tech_points"] += Rewards.completion_points(next["maps"])
 	if Map.is_effective(kind):
 		next["effective_clears"] += 1
 		next["upgrade_steps"] += _upgrade_for(kind)
@@ -188,7 +281,6 @@ func turn_in_quest(quest_id: String) -> Error:
 	next["completed_quests_total"] = completed_quest_count(_run) + 1
 	next["quest_states"][quest_id]["status"] = "completed"
 	next["cleared_nodes"].append(quest["turn_in"])
-	next["earned_tech_points"] += Rewards.challenge_points(map, quest["reward_weight"])
 	if quest["grants_gold_card"] and not _offer_card(next, "npc:%d:%s" % [current_chapter, quest_id]):
 		return ERR_INVALID_DATA
 	return _commit(next)
@@ -241,7 +333,7 @@ func finish_run(won: bool) -> Error:
 		or not _run["pending_cards"].is_empty()
 	):
 		return ERR_UNAVAILABLE
-	var error := state_store.settle_active_run(_run["id"])
+	var error := state_store.settle_active_run(_run["id"], won)
 	if error == OK:
 		_run = {}
 	return error
@@ -271,7 +363,7 @@ func _upgrade_for(kind: String) -> int:
 
 func _offer_card(run: Dictionary, source: String) -> bool:
 	var seed_value := hash([run["seed"], source])
-	var choices := content.card_choices(run["weapon_id"], run["selected_cards"], seed_value)
+	var choices := content.card_choices(run["weapon_id"], run["selected_cards"], seed_value, run.get("secondary_weapon_id", ""))
 	if choices.size() != 3:
 		return false
 	run["pending_cards"].append({"source": source, "choices": choices})

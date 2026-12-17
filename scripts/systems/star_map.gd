@@ -90,7 +90,6 @@ static func generate(content: Content, seed_value: int, chapter: int, tier: int)
 			"materials": materials,
 			"turn_in": turn_in,
 			"material_id": quest.material_id,
-			"reward_weight": quest.reward_weight,
 			"grants_gold_card": quest.grants_gold_card and tier >= Tier.GOLD,
 		}
 
@@ -100,7 +99,7 @@ static func generate(content: Content, seed_value: int, chapter: int, tier: int)
 		"tier_name": profile.display_name,
 		"region_name": Encounters.region_name(chapter),
 		"enemy_affixes": _roll_enemy_affixes(profile.enemy_affix_weights, profile.elite_affix_count, hash([seed_value, chapter, tier, "enemy"])),
-		"reward_percent": profile.reward_percent,
+		"enemy_damage_percent": profile.enemy_damage_percent,
 		"enemy_strength_percent": profile.enemy_strength_percent,
 		"simultaneous_hazards": profile.simultaneous_hazards,
 		"affixes": affixes,

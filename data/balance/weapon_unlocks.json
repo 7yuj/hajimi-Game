@@ -1,0 +1,61 @@
+{
+  "initial_weapon": "pulse_assault",
+  "recommended_weapons": [
+    "floating_sentry",
+    "sophon_scatter",
+    "light_sniper"
+  ],
+  "engineer_quest": "curvature_engineer",
+  "final_high_tiers": [
+    2,
+    3
+  ],
+  "tasks": [
+    {
+      "id": "restart_voyage",
+      "title": "再度启航",
+      "type": "clears",
+      "target": 3,
+      "reason": "再完成几次远征，试试新解锁的武器。"
+    },
+    {
+      "id": "engineer_gift",
+      "title": "工程师的回礼",
+      "type": "engineer",
+      "target_deliveries": 5,
+      "target_runs": 3,
+      "reason": "仅实际交付有效；接取与拾取样本不计。"
+    },
+    {
+      "id": "research_permit",
+      "title": "研究许可",
+      "type": "tech_spent",
+      "target": 40,
+      "reason": "不限研究分支，不额外扣点。"
+    },
+    {
+      "id": "tri_path_synergy",
+      "title": "三路协同",
+      "type": "ch2_or_clears",
+      "target_weapons": 3,
+      "target_clears": 7,
+      "reason": "主槽必计；副槽须在第二章切出并命中敌人。"
+    },
+    {
+      "id": "expedition_veteran",
+      "title": "远征老手",
+      "type": "clears",
+      "target": 9,
+      "reason": "任意品质路线均计入。"
+    },
+    {
+      "id": "starmap_collector",
+      "title": "星图收藏家",
+      "type": "collector",
+      "target_high_clears": 12,
+      "target_high_finales": 1,
+      "target_any_clears": 15,
+      "reason": "高品质路线可提前集齐，全白路线也能拿全。"
+    }
+  ]
+}

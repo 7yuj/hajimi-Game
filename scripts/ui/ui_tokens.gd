@@ -20,6 +20,7 @@ const HEADING := 28
 const READOUT := 40
 const SPACING := [4, 8, 12, 16, 24, 32]
 const TOUCH_TARGET := 64.0
+const MODAL_TOUCH_HEIGHT := 50.0
 
 static func font_size(base: int) -> int:
 	return roundi(base * 1.25) if OS.has_feature("mobile") else base

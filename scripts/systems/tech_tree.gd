@@ -1,12 +1,11 @@
 extends RefCounted
 
-const BRANCHES := [
-	"pulse_assault", "light_sniper", "sophon_scatter", "curvature_laser",
-	"gravity_collapse", "droplet_resonance", "floating_sentry", "dimensional_blockade",
-]
-const NODES_PER_BRANCH := 20
-const WEAPON_MILESTONES := [5, 10, 15, 20]
-const CHARACTER_INTERVAL := 15
+const Balance = preload("res://scripts/systems/balance_config.gd")
+
+const BRANCHES := Balance.BRANCHES
+const NODES_PER_BRANCH := Balance.NODES
+static var WEAPON_MILESTONES: Array = Balance.tree.weapon_milestones.map(func(n): return int(n))
+static var CHARACTER_INTERVAL := int(Balance.tree.character_interval)
 const CHARACTER_MECHANISMS := [
 	"double_dash", "emergency_shield", "hazard_resistance", "shield_recovery",
 	"dash_recovery", "second_wind", "status_resistance", "phase_step",
@@ -15,71 +14,27 @@ const CHARACTER_MECHANISMS := [
 
 enum Stat { HEALTH, DAMAGE, MOVE, CRIT, SHIELD }
 
-const STAT_KEYS := ["max_health", "damage_percent", "move_speed_percent", "crit_chance_percent", "max_shield"]
-const NODE_COSTS := [1, 2, 3, 4]
+const STAT_KEYS := Balance.STATS
 
-# Each row is one five-node band. Node IDs are the existing branch and position.
-const NODE_VALUES := {
-	"pulse_assault": [
-		[Stat.HEALTH, 2.0], [Stat.DAMAGE, 1.0], [Stat.MOVE, 0.5], [Stat.CRIT, 0.5], [Stat.SHIELD, 2.0],
-		[Stat.DAMAGE, 1.2], [Stat.SHIELD, 2.0], [Stat.HEALTH, 3.0], [Stat.CRIT, 0.7], [Stat.MOVE, 0.6],
-		[Stat.DAMAGE, 1.4], [Stat.CRIT, 0.8], [Stat.SHIELD, 2.5], [Stat.HEALTH, 3.0], [Stat.MOVE, 0.7],
-		[Stat.DAMAGE, 1.6], [Stat.CRIT, 1.0], [Stat.SHIELD, 3.0], [Stat.HEALTH, 4.0], [Stat.MOVE, 0.8],
-	],
-	"light_sniper": [
-		[Stat.CRIT, 0.7], [Stat.DAMAGE, 1.0], [Stat.HEALTH, 2.0], [Stat.MOVE, 0.4], [Stat.SHIELD, 2.0],
-		[Stat.CRIT, 0.9], [Stat.DAMAGE, 1.2], [Stat.SHIELD, 2.0], [Stat.HEALTH, 2.5], [Stat.MOVE, 0.5],
-		[Stat.CRIT, 1.1], [Stat.DAMAGE, 1.4], [Stat.MOVE, 0.6], [Stat.HEALTH, 3.0], [Stat.SHIELD, 2.5],
-		[Stat.CRIT, 1.3], [Stat.DAMAGE, 1.6], [Stat.SHIELD, 3.0], [Stat.HEALTH, 3.5], [Stat.MOVE, 0.6],
-	],
-	"sophon_scatter": [
-		[Stat.HEALTH, 2.5], [Stat.MOVE, 0.7], [Stat.SHIELD, 2.0], [Stat.DAMAGE, 0.9], [Stat.CRIT, 0.4],
-		[Stat.HEALTH, 3.0], [Stat.MOVE, 0.9], [Stat.SHIELD, 2.5], [Stat.DAMAGE, 1.1], [Stat.CRIT, 0.5],
-		[Stat.HEALTH, 3.5], [Stat.MOVE, 1.0], [Stat.SHIELD, 3.0], [Stat.DAMAGE, 1.3], [Stat.CRIT, 0.6],
-		[Stat.HEALTH, 4.0], [Stat.MOVE, 1.1], [Stat.SHIELD, 3.5], [Stat.DAMAGE, 1.5], [Stat.CRIT, 0.7],
-	],
-	"curvature_laser": [
-		[Stat.DAMAGE, 1.1], [Stat.SHIELD, 2.5], [Stat.CRIT, 0.5], [Stat.HEALTH, 2.0], [Stat.MOVE, 0.4],
-		[Stat.DAMAGE, 1.3], [Stat.SHIELD, 3.0], [Stat.HEALTH, 2.5], [Stat.CRIT, 0.6], [Stat.MOVE, 0.5],
-		[Stat.DAMAGE, 1.5], [Stat.SHIELD, 3.5], [Stat.HEALTH, 3.0], [Stat.CRIT, 0.7], [Stat.MOVE, 0.6],
-		[Stat.DAMAGE, 1.7], [Stat.SHIELD, 4.0], [Stat.HEALTH, 3.5], [Stat.CRIT, 0.8], [Stat.MOVE, 0.7],
-	],
-	"gravity_collapse": [
-		[Stat.SHIELD, 2.5], [Stat.HEALTH, 2.5], [Stat.DAMAGE, 0.9], [Stat.CRIT, 0.4], [Stat.MOVE, 0.4],
-		[Stat.SHIELD, 3.0], [Stat.HEALTH, 3.0], [Stat.DAMAGE, 1.1], [Stat.MOVE, 0.5], [Stat.CRIT, 0.5],
-		[Stat.SHIELD, 3.5], [Stat.HEALTH, 3.5], [Stat.DAMAGE, 1.3], [Stat.MOVE, 0.6], [Stat.CRIT, 0.6],
-		[Stat.SHIELD, 4.0], [Stat.HEALTH, 4.0], [Stat.DAMAGE, 1.5], [Stat.MOVE, 0.7], [Stat.CRIT, 0.7],
-	],
-	"droplet_resonance": [
-		[Stat.MOVE, 0.7], [Stat.CRIT, 0.6], [Stat.DAMAGE, 0.9], [Stat.HEALTH, 2.0], [Stat.SHIELD, 2.0],
-		[Stat.MOVE, 0.8], [Stat.DAMAGE, 1.1], [Stat.CRIT, 0.7], [Stat.HEALTH, 2.5], [Stat.SHIELD, 2.5],
-		[Stat.MOVE, 0.9], [Stat.CRIT, 0.8], [Stat.DAMAGE, 1.3], [Stat.SHIELD, 3.0], [Stat.HEALTH, 3.0],
-		[Stat.MOVE, 1.0], [Stat.CRIT, 0.9], [Stat.DAMAGE, 1.5], [Stat.SHIELD, 3.5], [Stat.HEALTH, 3.5],
-	],
-	"floating_sentry": [
-		[Stat.SHIELD, 2.5], [Stat.DAMAGE, 1.0], [Stat.HEALTH, 2.0], [Stat.CRIT, 0.4], [Stat.MOVE, 0.5],
-		[Stat.SHIELD, 3.0], [Stat.DAMAGE, 1.2], [Stat.HEALTH, 2.5], [Stat.CRIT, 0.5], [Stat.MOVE, 0.6],
-		[Stat.SHIELD, 3.5], [Stat.DAMAGE, 1.4], [Stat.HEALTH, 3.0], [Stat.CRIT, 0.6], [Stat.MOVE, 0.7],
-		[Stat.SHIELD, 4.0], [Stat.DAMAGE, 1.6], [Stat.HEALTH, 3.5], [Stat.CRIT, 0.7], [Stat.MOVE, 0.8],
-	],
-	"dimensional_blockade": [
-		[Stat.HEALTH, 3.0], [Stat.SHIELD, 2.5], [Stat.MOVE, 0.4], [Stat.DAMAGE, 0.8], [Stat.CRIT, 0.4],
-		[Stat.HEALTH, 3.5], [Stat.SHIELD, 3.0], [Stat.MOVE, 0.5], [Stat.DAMAGE, 1.0], [Stat.CRIT, 0.5],
-		[Stat.HEALTH, 4.0], [Stat.SHIELD, 3.5], [Stat.MOVE, 0.6], [Stat.DAMAGE, 1.2], [Stat.CRIT, 0.6],
-		[Stat.HEALTH, 4.5], [Stat.SHIELD, 4.0], [Stat.MOVE, 0.7], [Stat.DAMAGE, 1.4], [Stat.CRIT, 0.7],
-	],
-}
+
+# Reconstruct pre-ledger V2 purchases once using the historical V2 tariff.
+static func legacy_spent(counts: Dictionary) -> int:
+	var total := 0
+	for branch in BRANCHES:
+		for index in purchased_count(counts, branch):
+			total += 1 + floori(index / 5.0)
+	return total
 
 
 static func node_definition(branch_id: String, node_number: int) -> Dictionary:
 	if branch_id not in BRANCHES or node_number < 1 or node_number > NODES_PER_BRANCH:
 		return {}
 	var index := node_number - 1
-	var stat: Array = NODE_VALUES[branch_id][index]
+	var stat: Array = Balance.tree.branches[branch_id][index]
 	return {
 		"id": "%s:%d" % [branch_id, node_number],
-		"cost": NODE_COSTS[floori(index / 5.0)],
-		"stat": STAT_KEYS[stat[0]],
+		"cost": int(Balance.tree.costs[index]),
+		"stat": stat[0],
 		"amount": stat[1],
 	}
 
@@ -132,6 +87,9 @@ static func purchase(meta: Dictionary, branch: String) -> Dictionary:
 		return {}
 
 	var total := total_nodes(counts) + 1
+	if not meta.has("tech_spent"):
+		meta["tech_spent"] = legacy_spent(counts)
+	meta["tech_spent"] += definition["cost"]
 	meta["tech_points"] -= definition["cost"]
 	counts[branch] = next
 	var weapon_unlock := ""

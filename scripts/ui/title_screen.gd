@@ -55,7 +55,8 @@ func _build_menu() -> void:
 	add_child(_menu)
 	_menu.draw.connect(_draw_frame)
 
-	_main_title = _label("三体：星际肉鸽", 48 if OS.has_feature("mobile") else 54, UI.TEXT)
+	_main_title = _label("三体：星际肉鸽", 54, UI.TEXT)
+	_main_title.add_theme_font_size_override("font_size", 50 if OS.has_feature("mobile") else 54)
 	_main_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_title_font = FontVariation.new()
 	_title_font.base_font = BOLD
@@ -65,7 +66,7 @@ func _build_menu() -> void:
 	_main_title.add_theme_constant_override("shadow_offset_y", 3)
 	_menu.add_child(_main_title)
 
-	_subtitle = _label("THREE-BODY · STAR ROGUELIKE", UI.SUBHEADING, UI.SECONDARY)
+	_subtitle = _label("THREE-BODY · STAR ROGUELIKE", 18 if OS.has_feature("mobile") else UI.SUBHEADING, UI.SECONDARY)
 	_subtitle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_menu.add_child(_subtitle)
 
@@ -141,18 +142,19 @@ func _layout() -> void:
 	var top := (size.y - 720.0) * 0.5
 	var mobile := OS.has_feature("mobile")
 	var safe := _safe_rect()
+	var safe_cx := safe.position.x + safe.size.x * 0.5
 
 	var inset := 74.0
 	_footer.position = Vector2(safe.position.x + inset, safe.end.y - 49.0)
 	_footer.size = Vector2(maxf(0.0, safe.size.x - inset * 2.0), 26.0)
 	var button_y := minf(top + 433.0, _footer.position.y - 14.0 - _menu_buttons.get_combined_minimum_size().y)
-	var title_top := top + 302.0 + button_y - (top + 433.0)
-	_main_title.position = Vector2(0, title_top)
-	_main_title.size = Vector2(width, 76)
-	_subtitle.position = Vector2(0, title_top + 75.0)
-	_subtitle.size = Vector2(width, 33)
+	var title_top := top + 296.0 + button_y - (top + 433.0)
+	_main_title.position = Vector2(safe.position.x, title_top)
+	_main_title.size = Vector2(safe.size.x, 84.0)
+	_subtitle.position = Vector2(safe.position.x, title_top + 78.0)
+	_subtitle.size = Vector2(safe.size.x, 38.0)
 	var button_width := 300.0 if mobile else 252.0
-	_menu_buttons.position = Vector2((width - button_width) * 0.5, button_y)
+	_menu_buttons.position = Vector2(safe_cx - button_width * 0.5, button_y)
 	_menu_buttons.size.x = button_width
 
 	_suns.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
@@ -173,18 +175,7 @@ func _fit_settings() -> void:
 
 
 func _safe_rect() -> Rect2:
-	var viewport_rect := Rect2(Vector2.ZERO, size)
-	if not OS.has_feature("mobile"):
-		return viewport_rect
-	var window_size := Vector2(DisplayServer.window_get_size())
-	if window_size.x <= 0.0 or window_size.y <= 0.0:
-		return viewport_rect
-	var win := Rect2(Vector2(DisplayServer.window_get_position()), window_size)
-	var safe := Rect2(DisplayServer.get_display_safe_area()).intersection(win)
-	if not safe.has_area():
-		return viewport_rect
-	var to_units := size / window_size
-	return Rect2((safe.position - win.position) * to_units, safe.size * to_units)
+	return InputRouter.get_safe_viewport_rect(size)
 
 
 func _wire_focus(buttons: Array[Button], vertical: bool) -> void:
@@ -257,7 +248,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			_close_panel()
 			get_viewport().set_input_as_handled()
 		return
-	if _actions[0].disabled and (event.is_action_pressed("ui_accept") or event.is_action_pressed("ui_cancel")):
+	if _actions[0].disabled and (
+		event.is_action_pressed("ui_accept")
+		or event.is_action_pressed("ui_cancel")
+		or (event is InputEventScreenTouch and event.pressed)
+		or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT)
+	):
 		_end_intro()
 		get_viewport().set_input_as_handled()
 		return
@@ -317,12 +313,16 @@ func _open_continue() -> void:
 		return
 
 	var weapon_id := String(run.get("weapon_id", ""))
+	var secondary_id := String(run.get("secondary_weapon_id", ""))
 	var weapon := weapon_id
+	var secondary_name := secondary_id
 	for definition in GameManager.content.weapons:
 		if definition.id == weapon_id:
 			weapon = definition.display_name
-			break
-	_add_description(column, "第 %d 章  ·  %s\n已完成 %d 场战斗" % [GameManager.current_chapter, weapon, GameManager.valid_clears_count])
+		if not secondary_id.is_empty() and definition.id == secondary_id:
+			secondary_name = definition.display_name
+	var loadout_desc := weapon if secondary_id.is_empty() else "%s / %s" % [weapon, secondary_name]
+	_add_description(column, "第 %d 章  ·  %s\n已完成 %d 场战斗" % [GameManager.current_chapter, loadout_desc, GameManager.valid_clears_count])
 	var actions := _panel_actions(column)
 	var cancel := _button("返回", _close_panel)
 	var resume := _button("继续远征", _enter_game)
@@ -475,7 +475,9 @@ func _draw_frame() -> void:
 		var start := corner + Vector2(9 * dx, 9 * dy)
 		_menu.draw_line(start, start + Vector2(29 * dx, 0), ink, 1.0, true)
 		_menu.draw_line(start, start + Vector2(0, 19 * dy), ink, 1.0, true)
-	var center := Vector2(size.x * 0.5, size.y * 0.5 + 64.0)
+	var safe := _safe_rect()
+	var center_y := _menu_buttons.position.y - 11.0 if is_instance_valid(_menu_buttons) else size.y * 0.5 + 64.0
+	var center := Vector2(safe.position.x + safe.size.x * 0.5, center_y)
 	var line := Color(_accent.lerp(UI.SECONDARY, 0.75), 0.34 * _frame_opacity)
 	_menu.draw_line(center + Vector2(-79, 0), center + Vector2(-16, 0), line, 1.0, true)
 	_menu.draw_line(center + Vector2(16, 0), center + Vector2(79, 0), line, 1.0, true)

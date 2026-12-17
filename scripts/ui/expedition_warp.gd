@@ -30,6 +30,8 @@ func _step(value: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if _closed or not is_visible_in_tree():
+		return
 	if event is InputEventMouseButton or event is InputEventScreenTouch or event is InputEventKey or event is InputEventJoypadButton:
 		get_viewport().set_input_as_handled()
 		if event.is_pressed() and not event.is_echo():

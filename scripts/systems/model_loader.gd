@@ -22,12 +22,14 @@ static func _has_imported_scene(res_path: String) -> bool:
 
 
 static func instantiate_glb_direct(res_path: String) -> Node3D:
-	var abs_path: String = ProjectSettings.globalize_path(res_path)
-	if not FileAccess.file_exists(abs_path):
+	if not FileAccess.file_exists(res_path):
 		return null
 	var doc := GLTFDocument.new()
 	var state := GLTFState.new()
-	var err: Error = doc.append_from_file(abs_path, state)
+	var bytes := FileAccess.get_file_as_bytes(res_path)
+	if bytes.is_empty():
+		return null
+	var err := doc.append_from_buffer(bytes, res_path.get_base_dir(), state)
 	if err != OK:
 		return null
 	var root: Node = doc.generate_scene(state)

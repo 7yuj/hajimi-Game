@@ -22,7 +22,7 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	_clock += delta
-	for action in [&"dash", &"interact", &"reload", &"skill"]:
+	for action in [&"dash", &"interact", &"reload", &"skill", &"ultimate"]:
 		if InputMap.has_action(action) and Input.is_action_just_pressed(action):
 			_buffered_at[action] = _clock
 
@@ -122,3 +122,18 @@ func get_aim_direction(camera: Camera3D, origin_3d: Vector3, fallback: Vector3 =
 
 func get_safe_area_rect() -> Rect2i:
 	return DisplayServer.get_display_safe_area()
+
+
+func get_safe_viewport_rect(vp_size: Vector2) -> Rect2:
+	var fallback := Rect2(Vector2.ZERO, vp_size)
+	if not OS.has_feature("mobile") or vp_size.x <= 0.0 or vp_size.y <= 0.0:
+		return fallback
+	var win_size := Vector2(DisplayServer.window_get_size())
+	if win_size.x <= 0.0 or win_size.y <= 0.0:
+		return fallback
+	var win := Rect2(Vector2(DisplayServer.window_get_position()), win_size)
+	var safe := Rect2(get_safe_area_rect()).intersection(win)
+	if not safe.has_area():
+		return fallback
+	var to_ui := vp_size / win_size
+	return Rect2((safe.position - win.position) * to_ui, safe.size * to_ui)

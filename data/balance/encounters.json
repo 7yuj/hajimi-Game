@@ -1,0 +1,100 @@
+{
+  "regions": [
+    {
+      "name": "掩体边缘星域",
+      "boss": "shelter_guardian",
+      "nodes": {
+        "battle_1": [
+          ["rusher", "rusher", "sentinel"],
+          ["rusher", "sentinel", "sentinel"]
+        ],
+        "battle_2": [
+          ["rusher", "rusher", "rusher"],
+          ["interceptor", "rusher", "sentinel"]
+        ],
+        "battle_3": [
+          ["sentinel", "sentinel", "rusher"],
+          ["warden", "sentinel", "rusher"]
+        ],
+        "battle_4": [
+          ["interceptor", "interceptor", "sentinel"],
+          ["interceptor", "rusher", "rusher", "sentinel"]
+        ],
+        "elite_1": [
+          ["warden", "rusher", "sentinel"],
+          ["elite", "interceptor", "sentinel", "sentinel"]
+        ],
+        "boss": [
+          ["boss", "sentinel", "sentinel"]
+        ]
+      }
+    },
+    {
+      "name": "广播与暗森航道",
+      "boss": "broadcast_warden",
+      "nodes": {
+        "battle_1": [
+          ["sentinel", "interceptor", "rusher"],
+          ["artillery", "rusher", "sentinel"]
+        ],
+        "battle_2": [
+          ["warden", "interceptor", "interceptor"],
+          ["warden", "sentinel", "sentinel"]
+        ],
+        "battle_3": [
+          ["artillery", "sentinel", "sentinel"],
+          ["artillery", "interceptor", "rusher", "rusher"]
+        ],
+        "battle_4": [
+          ["interceptor", "interceptor", "rusher", "sentinel"],
+          ["warden", "artillery", "interceptor"]
+        ],
+        "elite_1": [
+          ["warden", "artillery", "sentinel"],
+          ["elite", "artillery", "interceptor", "sentinel"]
+        ],
+        "boss": [
+          ["boss", "artillery", "interceptor"]
+        ]
+      }
+    },
+    {
+      "name": "银河纪元深空",
+      "boss": "deadline_sentinel",
+      "nodes": {
+        "battle_1": [
+          ["interceptor", "interceptor", "warden"],
+          ["artillery", "warden", "interceptor", "sentinel"]
+        ],
+        "battle_2": [
+          ["artillery", "artillery", "rusher"],
+          ["interceptor", "interceptor", "warden", "sentinel"],
+          ["artillery", "sentinel", "interceptor"]
+        ],
+        "battle_3": [
+          ["warden", "warden", "sentinel"],
+          ["artillery", "interceptor", "interceptor", "sentinel"]
+        ],
+        "battle_4": [
+          ["interceptor", "interceptor", "interceptor", "sentinel"],
+          ["artillery", "warden", "rusher", "sentinel"]
+        ],
+        "elite_1": [
+          ["warden", "artillery", "interceptor"],
+          ["elite", "elite", "interceptor", "sentinel"]
+        ],
+        "elite_2": [
+          ["artillery", "artillery", "warden"],
+          ["elite", "artillery", "interceptor", "interceptor"],
+          ["elite", "warden", "artillery", "sentinel"]
+        ],
+        "boss": [
+          ["boss", "warden", "interceptor", "artillery"]
+        ]
+      }
+    }
+  ],
+  "reinforcements": ["rusher", "sentinel"],
+  "elite_from": 3,
+  "extra_elites": 1
+}

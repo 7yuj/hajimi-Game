@@ -3,11 +3,18 @@ extends Control
 
 const Preferences := preload("res://scripts/systems/player_preferences.gd")
 const GraphicsSettings := preload("res://scripts/systems/graphics_settings.gd")
+const SkillHudBarScript := preload("res://scripts/ui/skill_hud_bar.gd")
+const AwakeningBannerScript := preload("res://scripts/ui/awakening_banner.gd")
+const DualWeaponHud := preload("res://scripts/ui/dual_weapon_hud_widget.gd")
 
 signal toggle_touch_requested
 signal back_to_map_requested
 signal puzzle_reset_requested
 signal puzzle_skip_requested
+signal active_skill_requested
+signal ultimate_skill_requested
+signal heat_vent_requested
+signal swap_weapon_requested
 
 var _margin: MarginContainer
 var _hp_bar: ProgressBar
@@ -29,13 +36,18 @@ var _touch_btn: Button
 var _quality_btn: Button
 var _perf_label: Label
 var _perf_timer: float = 0.0
+var _skill_hud: Control = null
+var _dual_hud: Control
+var _ammo_weapon: Node
+var _awakening_banner: Control = null
+var _skill_bus: RefCounted = null
 
 var _active_stage: Node = null
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_ui()
 	resized.connect(_apply_safe_area)
 	_apply_safe_area()
@@ -43,21 +55,26 @@ func _ready() -> void:
 
 func _build_ui() -> void:
 	_margin = MarginContainer.new()
-	_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_margin)
 
 	var root_v := VBoxContainer.new()
+	root_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root_v.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_margin.add_child(root_v)
 
-	var top_bar := HBoxContainer.new()
-	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root_v.add_child(top_bar)
+	var top_stage := Control.new()
+	top_stage.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_stage.custom_minimum_size = Vector2(0, 186)
+	top_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root_v.add_child(top_stage)
 
 	var left_v := VBoxContainer.new()
 	left_v.custom_minimum_size = Vector2(260, 0)
-	top_bar.add_child(left_v)
+	left_v.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	top_stage.add_child(left_v)
 
 	_hp_label = Label.new()
 	_hp_label.text = "生命 100 / 100"
@@ -90,26 +107,28 @@ func _build_ui() -> void:
 	_dash_label.text = "冲刺: 1 / 1"
 	left_v.add_child(_dash_label)
 
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_bar.add_child(spacer)
+	var top_center_v := VBoxContainer.new()
+	top_center_v.anchor_left = 0.5
+	top_center_v.anchor_right = 0.5
+	top_center_v.anchor_top = 0.0
+	top_center_v.anchor_bottom = 0.0
+	top_center_v.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	top_center_v.add_theme_constant_override("separation", 4)
+	top_center_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_stage.add_child(top_center_v)
 
 	_run_label = Label.new()
 	_run_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_run_label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_run_label.text = "三体：星际肉鸽"
-	top_bar.add_child(_run_label)
-
-	var spacer2 := Control.new()
-	spacer2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	spacer2.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_bar.add_child(spacer2)
+	top_center_v.add_child(_run_label)
 
 	var right_h := HBoxContainer.new()
+	right_h.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	right_h.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	right_h.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	right_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_bar.add_child(right_h)
+	top_stage.add_child(right_h)
 
 	_touch_btn = Button.new()
 	_touch_btn.custom_minimum_size = Vector2(115, 44)
@@ -140,7 +159,8 @@ func _build_ui() -> void:
 
 	_puzzle_box = HBoxContainer.new()
 	_puzzle_box.visible = false
-	root_v.add_child(_puzzle_box)
+	_puzzle_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	top_center_v.add_child(_puzzle_box)
 
 	_puzzle_label = Label.new()
 	_puzzle_label.text = "相位校准: 0.0s / 10.0s (0/3)"
@@ -161,7 +181,7 @@ func _build_ui() -> void:
 	_boss_box = VBoxContainer.new()
 	_boss_box.visible = false
 	_boss_box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	root_v.add_child(_boss_box)
+	top_center_v.add_child(_boss_box)
 
 	_boss_label = Label.new()
 	_boss_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -178,35 +198,54 @@ func _build_ui() -> void:
 	_domain_hint_label.text = "已进入低光速黑域 · 敌方减速 -80%"
 	_domain_hint_label.add_theme_color_override(&"font_color", Color("#6BF0B4"))
 	_domain_hint_label.visible = false
-	root_v.add_child(_domain_hint_label)
+	top_center_v.add_child(_domain_hint_label)
+
+	var mid_spacer := Control.new()
+	mid_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	mid_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root_v.add_child(mid_spacer)
+
+	var skill_holder := HBoxContainer.new()
+	skill_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	skill_holder.alignment = BoxContainer.ALIGNMENT_CENTER
+	root_v.add_child(skill_holder)
+
+	_skill_hud = SkillHudBarScript.new()
+	_skill_hud.name = "SkillHudBar"
+	_skill_hud.active_skill_requested.connect(_on_hud_active_skill_requested)
+	_skill_hud.ultimate_skill_requested.connect(_on_hud_ultimate_skill_requested)
+	_skill_hud.heat_vent_requested.connect(_on_hud_heat_vent_requested)
+	skill_holder.add_child(_skill_hud)
+
+	_awakening_banner = AwakeningBannerScript.new()
+	_awakening_banner.name = "AwakeningBanner"
+	_awakening_banner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_awakening_banner)
+	_dual_hud = DualWeaponHud.new()
+	_dual_hud.name = "DualWeaponHudWidget"
+	add_child(_dual_hud)
+	_dual_hud.swap_weapon_requested.connect(func(): swap_weapon_requested.emit())
 
 
 func _apply_safe_area() -> void:
 	if _margin == null:
 		return
 	var pad := 16
-	if OS.has_feature("mobile"):
-		var safe := Rect2(InputRouter.get_safe_area_rect())
-		var win_size := Vector2(DisplayServer.window_get_size())
-		if win_size.x > 0.0 and win_size.y > 0.0:
-			var win := Rect2(Vector2(DisplayServer.window_get_position()), win_size)
-			var inner := safe.intersection(win)
-			var to_ui := get_viewport_rect().size / win_size
-			_margin.add_theme_constant_override("margin_left", maxi(pad, int((inner.position.x - win.position.x) * to_ui.x)))
-			_margin.add_theme_constant_override("margin_top", maxi(pad, int((inner.position.y - win.position.y) * to_ui.y)))
-			_margin.add_theme_constant_override("margin_right", maxi(pad, int((win.end.x - inner.end.x) * to_ui.x)))
-			_margin.add_theme_constant_override("margin_bottom", maxi(pad, int((win.end.y - inner.end.y) * to_ui.y)))
-			return
-	for side in ["margin_left", "margin_top", "margin_right", "margin_bottom"]:
-		_margin.add_theme_constant_override(side, pad)
+	var vp := get_viewport_rect().size
+	var safe := InputRouter.get_safe_viewport_rect(vp)
+	_margin.add_theme_constant_override("margin_left", pad + ceili(maxf(0.0, safe.position.x)))
+	_margin.add_theme_constant_override("margin_top", pad + ceili(maxf(0.0, safe.position.y)))
+	_margin.add_theme_constant_override("margin_right", pad + ceili(maxf(0.0, vp.x - safe.end.x)))
+	_margin.add_theme_constant_override("margin_bottom", pad + ceili(maxf(0.0, vp.y - safe.end.y)))
 
 
 func bind_stage(stage: Node, weapon_title: String, run_summary: String, is_puzzle: bool) -> void:
 	_active_stage = stage
-	_weapon_label.text = weapon_title
+	bind_held_weapon(null, weapon_title)
 	_run_label.text = run_summary
 	_puzzle_box.visible = is_puzzle
 	_back_btn.visible = false
+	clear_skill_presentation()
 	if stage != null and stage.has_method("set_low_quality"):
 		stage.set_low_quality(GraphicsSettings.low_quality)
 	if stage != null and stage.get("player") != null:
@@ -217,10 +256,27 @@ func bind_stage(stage: Node, weapon_title: String, run_summary: String, is_puzzl
 			p.dash_changed.connect(_on_dash_changed)
 		_on_health_changed(float(p.get("hp")), float(p.get("max_hp")), float(p.get("shield")), float(p.get("max_shield")))
 		_on_dash_changed(int(p.get("dash_charges")), int(p.get("max_dash_charges")), 1.0)
-		var w: Node = p.get("weapon")
-		if w != null and w.has_signal("ammo_changed") and not w.ammo_changed.is_connected(_on_ammo_changed):
-			w.ammo_changed.connect(_on_ammo_changed)
-			_on_ammo_changed(int(w.get("current_ammo")), int(w.get("max_ammo")), bool(w.get("is_reloading")), 0.0)
+		bind_held_weapon(p.get("weapon"), weapon_title)
+
+
+func bind_held_weapon(next: Node, weapon_title: String) -> void:
+	if is_instance_valid(_ammo_weapon) and _ammo_weapon.ammo_changed.is_connected(_on_ammo_changed):
+		_ammo_weapon.ammo_changed.disconnect(_on_ammo_changed)
+	_ammo_weapon = next
+	_weapon_label.text = weapon_title
+	if is_instance_valid(next):
+		next.ammo_changed.connect(_on_ammo_changed)
+		_on_ammo_changed(next.current_ammo, next.max_ammo, next.is_reloading,
+			next.reload_elapsed / maxf(next.reload_duration, 0.05))
+
+
+func apply_dual_weapon_state(state: Dictionary) -> void:
+	if _dual_hud == null:
+		return
+	if state.is_empty():
+		_dual_hud.clear_state()
+	else:
+		_dual_hud.apply_state(state)
 
 
 func set_back_button_visible(v: bool) -> void:
@@ -237,6 +293,74 @@ func update_touch_button_label(enabled: bool) -> void:
 
 func update_puzzle_status(elapsed: float, limit: float, locked: int, total: int) -> void:
 	_puzzle_label.text = "相位校准: %.1fs / %.1fs (%d/%d)" % [elapsed, limit, locked, total]
+
+
+func bind_skill_bus(bus: RefCounted) -> void:
+	if _skill_bus != null:
+		if _skill_bus.hud_state_updated.is_connected(apply_skill_hud_state):
+			_skill_bus.hud_state_updated.disconnect(apply_skill_hud_state)
+		if _skill_bus.awakening_stage_changed.is_connected(_on_bus_awakening_stage_changed):
+			_skill_bus.awakening_stage_changed.disconnect(_on_bus_awakening_stage_changed)
+		if _skill_bus.presentation_reset.is_connected(clear_skill_presentation):
+			_skill_bus.presentation_reset.disconnect(clear_skill_presentation)
+	_skill_bus = bus
+	if _skill_bus != null:
+		_skill_bus.hud_state_updated.connect(apply_skill_hud_state)
+		_skill_bus.awakening_stage_changed.connect(_on_bus_awakening_stage_changed)
+		_skill_bus.presentation_reset.connect(clear_skill_presentation)
+
+
+func apply_skill_hud_state(state: Dictionary) -> void:
+	if _skill_hud != null and _skill_hud.has_method("apply_state"):
+		_skill_hud.apply_state(state)
+	if _awakening_banner != null and String(state.get("awakening_stage", "none")) == "burst":
+		_awakening_banner.update_burst_remaining(float(state.get("awakening_burst_left", 0.0)))
+
+
+func clear_skill_presentation() -> void:
+	apply_dual_weapon_state({})
+	if _skill_hud != null and _skill_hud.has_method("clear_state"):
+		_skill_hud.clear_state()
+	if _awakening_banner != null and _awakening_banner.has_method("reset"):
+		_awakening_banner.reset()
+
+
+func get_skill_hud_bar() -> Control:
+	return _skill_hud
+
+
+func get_awakening_banner() -> Control:
+	return _awakening_banner
+
+
+func _on_bus_awakening_stage_changed(weapon_id: String, stage: String, payload: Dictionary) -> void:
+	if _awakening_banner == null:
+		return
+	match stage:
+		"burst":
+			_awakening_banner.show_awakening_start(weapon_id, payload)
+		"sustain":
+			_awakening_banner.show_awakening_sustain(weapon_id, payload)
+		_:
+			_awakening_banner.reset()
+
+
+func _on_hud_active_skill_requested() -> void:
+	active_skill_requested.emit()
+	if _skill_bus != null and _skill_bus.has_method("request_active_skill"):
+		_skill_bus.request_active_skill()
+
+
+func _on_hud_ultimate_skill_requested() -> void:
+	ultimate_skill_requested.emit()
+	if _skill_bus != null and _skill_bus.has_method("request_ultimate_skill"):
+		_skill_bus.request_ultimate_skill()
+
+
+func _on_hud_heat_vent_requested() -> void:
+	heat_vent_requested.emit()
+	if _skill_bus != null and _skill_bus.has_method("request_heat_vent"):
+		_skill_bus.request_heat_vent()
 
 
 func _on_health_changed(hp: float, max_hp: float, shield: float, max_shield: float) -> void:
@@ -291,6 +415,8 @@ func _process(delta: float) -> void:
 	else:
 		if _boss_box != null:
 			_boss_box.visible = false
+		if _awakening_banner != null and _awakening_banner.has_method("set_boss_visible"):
+			_awakening_banner.set_boss_visible(false)
 		if _domain_hint_label != null:
 			_domain_hint_label.visible = false
 
@@ -305,8 +431,12 @@ func _update_boss_bar() -> void:
 			break
 	if boss == null:
 		_boss_box.visible = false
+		if _awakening_banner != null and _awakening_banner.has_method("set_boss_visible"):
+			_awakening_banner.set_boss_visible(false)
 		return
 	_boss_box.visible = true
+	if _awakening_banner != null and _awakening_banner.has_method("set_boss_visible"):
+		_awakening_banner.set_boss_visible(true)
 	var bhp: float = float(boss.get("hp"))
 	var bmax: float = maxf(float(boss.get("max_hp")), 1.0)
 	var bname: String = String(boss.get("boss_display_name"))
@@ -326,7 +456,8 @@ func _draw() -> void:
 	if cam == null or not is_instance_valid(cam):
 		return
 	var vp := get_viewport_rect().size
-	var center := vp * 0.5
+	var safe := InputRouter.get_safe_viewport_rect(vp)
+	var center := safe.position + safe.size * 0.5
 	var margin := 34.0
 	if _active_stage.has_method("get_living_enemies"):
 		for enemy in _active_stage.get_living_enemies():
@@ -335,17 +466,17 @@ func _draw() -> void:
 				var is_tall := arch in ["warden", "elite", "boss"]
 				var marked: bool = enemy.has_method("is_marked") and enemy.is_marked()
 				var col := Color("#5CE6FF") if marked else (Color("#FF8C4A") if is_tall else Color(1.0, 0.48, 0.15, 0.9))
-				_draw_offscreen_chevron(cam, enemy.global_position + Vector3(0, 0.8, 0), vp, center, margin, col, 1.3 if is_tall else 1.0)
+				_draw_offscreen_chevron(cam, enemy.global_position + Vector3(0, 0.8, 0), safe, center, margin, col, 1.3 if is_tall else 1.0)
 	if _active_stage.has_method("get_enemy_projectiles"):
 		for proj in _active_stage.get_enemy_projectiles():
 			if is_instance_valid(proj):
-				_draw_offscreen_chevron(cam, proj.global_position, vp, center, margin, Color("#FF2E38"), 0.9)
+				_draw_offscreen_chevron(cam, proj.global_position, safe, center, margin, Color("#FF2E38"), 0.9)
 
 
-func _draw_offscreen_chevron(cam: Camera3D, world_pos: Vector3, vp: Vector2, center: Vector2, margin: float, col: Color, size_scale: float = 1.0) -> void:
+func _draw_offscreen_chevron(cam: Camera3D, world_pos: Vector3, bounds: Rect2, center: Vector2, margin: float, col: Color, size_scale: float = 1.0) -> void:
 	var sp := cam.unproject_position(world_pos)
 	var behind := cam.is_position_behind(world_pos)
-	if not behind and sp.x >= 0.0 and sp.x <= vp.x and sp.y >= 0.0 and sp.y <= vp.y:
+	if not behind and bounds.has_point(sp):
 		return
 	var dir := (sp - center)
 	if behind:
@@ -353,9 +484,10 @@ func _draw_offscreen_chevron(cam: Camera3D, world_pos: Vector3, vp: Vector2, cen
 	if dir.length() < 0.01:
 		dir = Vector2.UP
 	dir = dir.normalized()
+	var half := bounds.size * 0.5
 	var edge := Vector2(
-		clampf(center.x + dir.x * (center.x - margin), margin, vp.x - margin),
-		clampf(center.y + dir.y * (center.y - margin), margin, vp.y - margin)
+		clampf(center.x + dir.x * maxf(half.x - margin, 8.0), bounds.position.x + margin, bounds.end.x - margin),
+		clampf(center.y + dir.y * maxf(half.y - margin, 8.0), bounds.position.y + margin, bounds.end.y - margin)
 	)
 	var perp := Vector2(-dir.y, dir.x) * (7.0 * size_scale)
 	draw_colored_polygon(PackedVector2Array([edge + dir * (10.0 * size_scale), edge - dir * (6.0 * size_scale) + perp, edge - dir * (6.0 * size_scale) - perp]), col)

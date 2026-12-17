@@ -46,6 +46,10 @@ const MAX_PARTICLES_LOW := 120
 const MAX_SINGLE_BURST := 100
 const DEFAULT_CLEANUP_DELAY := 1.2
 const HIGH_FREQ_THROTTLE_MS := 100
+const SfxCache := preload("res://scripts/audio/sfx_synth.gd")
+
+signal stage_bound(stage: Node3D)
+signal stage_cleared
 
 var headless_mode: bool = false
 var _stage: Node3D = null
@@ -82,15 +86,24 @@ var _persistent_emitters: Array[Dictionary] = []
 var _recent_damage_slots: Array[Dictionary] = []
 var _throttle_last_ms: Dictionary = {}
 var _rng := RandomNumberGenerator.new()
+var _compat_materials_warmed := false
+var _effect_unit_box: BoxMesh
+var _muzzle_shape: SphereMesh
+var _beam_pool: Array[Node3D] = []
+var _muzzle_pool: Array[MeshInstance3D] = []
+var _damage_pool: Array[Label] = []
+var _ring_torus_cache: Dictionary = {}
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_rng.randomize()
 	_init_shared_resources()
+	SfxCache.start_cache_warmup()
 
 
 func _exit_tree() -> void:
+	SfxCache.finish_cache_warmup(true)
 	clear_all_hit_stops()
 	_reset_camera_shake()
 
@@ -98,6 +111,13 @@ func _exit_tree() -> void:
 func _init_shared_resources() -> void:
 	if _overlay_mat != null:
 		return
+	_effect_unit_box = BoxMesh.new()
+	_effect_unit_box.size = Vector3.ONE
+	_muzzle_shape = SphereMesh.new()
+	_muzzle_shape.radius = 0.16
+	_muzzle_shape.height = 0.42
+	_muzzle_shape.radial_segments = 8
+	_muzzle_shape.rings = 4
 	_outline_mat = ShaderMaterial.new()
 	_outline_mat.shader = OUTLINE_SHADER
 
@@ -175,6 +195,149 @@ func bind_stage(stage: Node3D, cam: Camera3D, p_headless: bool = false) -> void:
 		_vfx_root = Node3D.new()
 		_vfx_root.name = "VfxRoot"
 		_stage.add_child(_vfx_root)
+		stage_bound.emit(_stage)
+
+
+func uses_live_compatibility() -> bool:
+	return DisplayServer.get_name() != "headless" and RenderingServer.get_current_rendering_method() == "gl_compatibility"
+
+
+func begin_compatibility_warmup(camera: Camera3D, equipment: Array[Node3D]) -> Dictionary:
+	if not uses_live_compatibility():
+		return {}
+	_prewarm_pools()
+	# Compatibility compiles shader variants only after BaseMaterial3D::flush_changes()
+	# runs at frame end AND an actual draw submits the visible surfaces to GLES3.
+	var valid_equipment: Array[Node3D] = []
+	var originals: Array[bool] = []
+	for node in equipment:
+		if is_instance_valid(node):
+			valid_equipment.append(node)
+			originals.append(node.visible)
+			node.visible = true
+	var probes: Node3D = null
+	var font_probes: Array[Label] = []
+	if not _compat_materials_warmed and is_instance_valid(camera):
+		probes = Node3D.new()
+		probes.name = "CompatWarmup"
+		camera.add_child(probes)
+		probes.position = Vector3(0.0, 0.0, -7.0)
+		var cube := BoxMesh.new()
+		cube.size = Vector3(0.30, 0.30, 0.30)
+		var plain := StandardMaterial3D.new()
+		plain.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		plain.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		plain.albedo_color = Color(0.3, 0.8, 0.9, 0.7)
+		var opaque := plain.duplicate() as StandardMaterial3D
+		opaque.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+		var no_depth := plain.duplicate() as StandardMaterial3D
+		no_depth.cull_mode = BaseMaterial3D.CULL_DISABLED
+		no_depth.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		var grid := ShaderMaterial.new()
+		grid.shader = preload("res://assets/shaders/vfx_blockade_grid.gdshader")
+		var materials: Array[Material] = [plain, opaque, no_depth, grid, _outline_mat, _overlay_mat, _dissolve_mat, _contact_shadow_mat]
+		for i in materials.size():
+			var sample := MeshInstance3D.new()
+			sample.mesh = cube
+			sample.material_override = materials[i]
+			sample.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			sample.position = Vector3((i - 3) * 0.45, 0.0, 0.0)
+			if materials[i] == _outline_mat:
+				sample.set_instance_shader_parameter(&"outline_amount", 1.0)
+			elif materials[i] == _overlay_mat:
+				sample.set_instance_shader_parameter(&"flash_amount", 0.5)
+			probes.add_child(sample)
+		var overlay_sample := MeshInstance3D.new()
+		overlay_sample.mesh = cube
+		overlay_sample.material_override = opaque
+		overlay_sample.material_overlay = _overlay_mat
+		overlay_sample.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		overlay_sample.position = Vector3(2.25, 0.0, 0.0)
+		overlay_sample.set_instance_shader_parameter(&"flash_amount", 0.5)
+		probes.add_child(overlay_sample)
+		var particles := MultiMesh.new()
+		particles.transform_format = MultiMesh.TRANSFORM_3D
+		particles.use_colors = true
+		particles.mesh = _particle_box_mesh
+		particles.instance_count = 1
+		particles.set_instance_transform(0, Transform3D.IDENTITY)
+		particles.set_instance_color(0, Color.WHITE)
+		var emitter_probe := MultiMeshInstance3D.new()
+		emitter_probe.multimesh = particles
+		emitter_probe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		emitter_probe.position = Vector3(0, 0.5, 0)
+		probes.add_child(emitter_probe)
+		for font_size in [24, 32]:
+			var label := Label.new()
+			label.add_theme_font_override(&"font", _damage_font)
+			label.add_theme_font_size_override(&"font_size", font_size)
+			label.add_theme_constant_override(&"outline_size", 4 if font_size == 32 else 2)
+			label.text = "0123456789"
+			_damage_root.add_child(label)
+			font_probes.append(label)
+	return {
+		"equipment": valid_equipment,
+		"originals": originals,
+		"probes": probes,
+		"font_probes": font_probes,
+		"mark_warmed": probes != null,
+	}
+
+
+func finish_compatibility_warmup(handle: Dictionary) -> void:
+	if handle.is_empty():
+		return
+	var equipment: Array = handle.get("equipment", [])
+	var originals: Array = handle.get("originals", [])
+	for i in mini(equipment.size(), originals.size()):
+		if is_instance_valid(equipment[i]):
+			equipment[i].visible = bool(originals[i])
+	for label in handle.get("font_probes", []):
+		if is_instance_valid(label):
+			label.free()
+	var probes: Variant = handle.get("probes", null)
+	if probes is Node and is_instance_valid(probes):
+		(probes as Node).free()
+	if bool(handle.get("mark_warmed", false)):
+		_compat_materials_warmed = true
+
+
+func warm_compatibility(camera: Camera3D, equipment: Array[Node3D]) -> void:
+	var handle := begin_compatibility_warmup(camera, equipment)
+	if handle.is_empty():
+		return
+	RenderingServer.force_draw(false)
+	finish_compatibility_warmup(handle)
+
+
+func _prewarm_pools() -> void:
+	if headless_mode:
+		return
+	var parent := _ensure_vfx_root()
+	if parent != null:
+		while _beam_pool.size() < 20:
+			var root := Node3D.new()
+			root.add_child(_plain_effect_mesh(_effect_unit_box))
+			root.add_child(_plain_effect_mesh(_effect_unit_box))
+			root.hide()
+			parent.add_child(root)
+			_beam_pool.append(root)
+		while _muzzle_pool.size() < 10:
+			var mesh := _plain_effect_mesh(_muzzle_shape)
+			mesh.hide()
+			parent.add_child(mesh)
+			_muzzle_pool.append(mesh)
+	if is_instance_valid(_damage_root):
+		while _damage_pool.size() < 16:
+			var lbl := Label.new()
+			lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			lbl.hide()
+			_damage_root.add_child(lbl)
+			_damage_pool.append(lbl)
+
+
+func get_vfx_root() -> Node3D:
+	return _ensure_vfx_root()
 
 
 func clear_stage_vfx() -> void:
@@ -188,6 +351,9 @@ func clear_stage_vfx() -> void:
 	_live_bursts.clear()
 	_persistent_emitters.clear()
 	_recent_damage_slots.clear()
+	_beam_pool.clear()
+	_muzzle_pool.clear()
+	_damage_pool.clear()
 	_throttle_last_ms.clear()
 	if is_instance_valid(_damage_root):
 		for child in _damage_root.get_children():
@@ -197,6 +363,7 @@ func clear_stage_vfx() -> void:
 	_vfx_root = null
 	_stage = null
 	_camera = null
+	stage_cleared.emit()
 
 
 func _ensure_vfx_root() -> Node3D:
@@ -288,6 +455,7 @@ func _flush_pending_shake() -> void:
 
 
 func _process(_delta: float) -> void:
+	SfxCache.finish_cache_warmup()
 	if _pending_shake_tier > ShakeTier.NONE:
 		_flush_pending_shake()
 
@@ -646,8 +814,11 @@ func _ensure_outline_hulls(root: Node) -> Array[MeshInstance3D]:
 
 func attach_unit_shaders(root: Node) -> void:
 	_init_shared_resources()
-	for mesh in _collect_unit_meshes(root):
-		mesh.material_overlay = _overlay_mat
+	if not is_instance_valid(root):
+		return
+	var meshes := _collect_unit_meshes(root)
+	root.set_meta(&"_vfx_shader_meshes", meshes)
+	for mesh in meshes:
 		mesh.set_instance_shader_parameter(&"flash_amount", 0.0)
 		mesh.set_instance_shader_parameter(&"flash_color", COL_CYAN)
 
@@ -655,10 +826,12 @@ func attach_unit_shaders(root: Node) -> void:
 func flash_unit(root: Node, duration: float, color: Color = COL_CYAN) -> void:
 	if root == null or not is_instance_valid(root):
 		return
-	var meshes := _collect_unit_meshes(root)
+	var meshes: Array[MeshInstance3D] = root.get_meta(&"_vfx_shader_meshes") if root.has_meta(&"_vfx_shader_meshes") else _collect_unit_meshes(root)
 	if meshes.is_empty():
 		return
 	for mesh in meshes:
+		if not is_instance_valid(mesh):
+			continue
 		if mesh.material_overlay != _overlay_mat:
 			mesh.material_overlay = _overlay_mat
 		mesh.set_instance_shader_parameter(&"flash_color", color)
@@ -682,6 +855,14 @@ func flash_unit(root: Node, duration: float, color: Color = COL_CYAN) -> void:
 				m.set_instance_shader_parameter(&"flash_color", out_col)
 				m.set_instance_shader_parameter(&"flash_amount", out_amt)
 	, 1.0, 0.0, maxf(duration, 0.04))
+	tw.finished.connect(func():
+		if not is_instance_valid(root):
+			return
+		if float(root.get_meta(&"_vfx_base_flash_amount", 0.0)) <= 0.001:
+			for m in meshes:
+				if is_instance_valid(m) and m.material_overlay == _overlay_mat:
+					m.material_overlay = null
+	)
 	root.set_meta(&"_vfx_flash_tween", tw)
 
 
@@ -695,11 +876,18 @@ func set_unit_tint_flash(root: Node, amount: float, color: Color) -> void:
 		var cur_tw: Variant = root.get_meta(&"_vfx_flash_tween")
 		if cur_tw is Tween and (cur_tw as Tween).is_valid() and (cur_tw as Tween).is_running():
 			return
-	for mesh in _collect_unit_meshes(root):
-		if mesh.material_overlay != _overlay_mat:
-			mesh.material_overlay = _overlay_mat
-		mesh.set_instance_shader_parameter(&"flash_color", color)
-		mesh.set_instance_shader_parameter(&"flash_amount", clamped)
+	var meshes: Array[MeshInstance3D] = root.get_meta(&"_vfx_shader_meshes") if root.has_meta(&"_vfx_shader_meshes") else _collect_unit_meshes(root)
+	for mesh in meshes:
+		if not is_instance_valid(mesh):
+			continue
+		if clamped > 0.001:
+			if mesh.material_overlay != _overlay_mat:
+				mesh.material_overlay = _overlay_mat
+			mesh.set_instance_shader_parameter(&"flash_color", color)
+			mesh.set_instance_shader_parameter(&"flash_amount", clamped)
+		elif mesh.material_overlay == _overlay_mat:
+			mesh.set_instance_shader_parameter(&"flash_amount", 0.0)
+			mesh.material_overlay = null
 
 
 func set_unit_outline(root: Node, enabled: bool, color: Color = COL_CYAN, width: float = 0.04) -> void:
@@ -756,8 +944,15 @@ func spawn_damage_number(world_pos: Vector3, amount: float, is_crit: bool = fals
 	if _camera.is_position_behind(world_pos):
 		return
 	var screen_pos := _camera.unproject_position(world_pos)
-	var lbl := Label.new()
-	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var lbl: Label
+	if _damage_pool.is_empty():
+		lbl = Label.new()
+		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_damage_root.add_child(lbl)
+	else:
+		lbl = _damage_pool.pop_back()
+	lbl.modulate = Color.WHITE
+	lbl.visible = true
 	lbl.text = "%d" % maxi(1, roundi(amount))
 	var font_sz := 32 if is_crit else 24
 	lbl.add_theme_font_override(&"font", _damage_font)
@@ -803,15 +998,20 @@ func spawn_damage_number(world_pos: Vector3, amount: float, is_crit: bool = fals
 	lbl.position = start_pos
 	_recent_damage_slots.append({"pos": start_pos, "width": box_w, "height": box_h, "time_ms": now_ms})
 	lbl.scale = Vector2(1.28, 1.28) if is_crit else Vector2(1.10, 1.10)
-	_damage_root.add_child(lbl)
 
 	var end_y := maxf(start_pos.y - 48.0, 68.0)
 	var tw := lbl.create_tween()
 	tw.tween_property(lbl, "position:y", end_y, 0.50).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.parallel().tween_property(lbl, "scale", Vector2.ONE, 0.16 if is_crit else 0.10).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.parallel().tween_property(lbl, "modulate:a", 0.0, 0.30).set_delay(0.20)
+	var generation := _stage_generation
 	tw.finished.connect(func():
-		if is_instance_valid(lbl):
+		if generation != _stage_generation or not is_instance_valid(lbl):
+			return
+		lbl.hide()
+		if _damage_pool.size() < 64:
+			_damage_pool.append(lbl)
+		else:
 			lbl.queue_free()
 	)
 
@@ -944,30 +1144,44 @@ func spawn_muzzle_flash(pos: Vector3, dir: Vector3, color: Color = COL_CYAN, dur
 	var parent := _ensure_vfx_root()
 	if parent == null:
 		return
-	var mesh := MeshInstance3D.new()
-	var sph := SphereMesh.new()
-	sph.radius = 0.16 * scale_mult
-	sph.height = 0.42 * scale_mult
-	sph.radial_segments = 8
-	sph.rings = 4
-	mesh.mesh = sph
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var mesh: MeshInstance3D
+	if _muzzle_pool.is_empty():
+		mesh = _plain_effect_mesh(_muzzle_shape)
+		parent.add_child(mesh)
+	else:
+		mesh = _muzzle_pool.pop_back()
+	var mat := mesh.material_override as StandardMaterial3D
 	mat.albedo_color = Color(color.r, color.g, color.b, 0.80)
-	mesh.material_override = mat
-	parent.add_child(mesh)
+	mesh.show()
 	var fdir := dir.normalized() if dir.length_squared() > 0.001 else Vector3.FORWARD
 	mesh.global_position = pos
+	mesh.scale = Vector3.ONE * scale_mult
 	mesh.look_at(pos + fdir, _safe_up(fdir))
 	mesh.rotate_object_local(Vector3.RIGHT, PI * 0.5)
 	var tw := mesh.create_tween()
-	tw.tween_property(mesh, "scale", Vector3(1.5, 1.8, 1.5), duration)
+	tw.tween_property(mesh, "scale", Vector3(1.5, 1.8, 1.5) * scale_mult, duration)
 	tw.parallel().tween_property(mat, "albedo_color:a", 0.0, duration)
+	var generation := _stage_generation
 	tw.finished.connect(func():
-		if is_instance_valid(mesh):
+		if generation != _stage_generation or not is_instance_valid(mesh):
+			return
+		mesh.hide()
+		if _muzzle_pool.size() < 32:
+			_muzzle_pool.append(mesh)
+		else:
 			mesh.queue_free()
 	)
+
+
+func _plain_effect_mesh(shape: Mesh) -> MeshInstance3D:
+	var mesh := MeshInstance3D.new()
+	mesh.mesh = shape
+	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mesh.material_override = mat
+	return mesh
 
 
 func spawn_beam(from_pos: Vector3, to_pos: Vector3, color: Color = COL_CYAN, width: float = 0.08, duration: float = 0.14) -> void:
@@ -980,37 +1194,36 @@ func spawn_beam(from_pos: Vector3, to_pos: Vector3, color: Color = COL_CYAN, wid
 	if dist < 0.04:
 		return
 	var eff_dur: float = duration * (0.65 if GraphicsSettings.low_quality else 1.0)
-	var root := Node3D.new()
-	var core := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3(width, width, dist)
-	core.mesh = box
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var root: Node3D
+	if _beam_pool.is_empty():
+		root = Node3D.new()
+		root.add_child(_plain_effect_mesh(_effect_unit_box))
+		root.add_child(_plain_effect_mesh(_effect_unit_box))
+		parent.add_child(root)
+	else:
+		root = _beam_pool.pop_back()
+	var core := root.get_child(0) as MeshInstance3D
+	var halo := root.get_child(1) as MeshInstance3D
+	var mat := core.material_override as StandardMaterial3D
+	var hmat := halo.material_override as StandardMaterial3D
+	core.scale = Vector3(width, width, dist)
+	halo.scale = Vector3(width * 2.1, width * 2.1, dist)
+	halo.visible = not GraphicsSettings.low_quality
 	mat.albedo_color = Color(color.r, color.g, color.b, minf(color.a, 0.80))
-	core.material_override = mat
-	root.add_child(core)
-
-	if not GraphicsSettings.low_quality:
-		var halo := MeshInstance3D.new()
-		var hbox := BoxMesh.new()
-		hbox.size = Vector3(width * 2.1, width * 2.1, dist)
-		halo.mesh = hbox
-		var hmat := StandardMaterial3D.new()
-		hmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		hmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		hmat.albedo_color = Color(color.r, color.g, color.b, 0.28)
-		halo.material_override = hmat
-		root.add_child(halo)
-
-	parent.add_child(root)
+	hmat.albedo_color = Color(color.r, color.g, color.b, 0.28)
+	root.show()
 	root.global_position = (from_pos + to_pos) * 0.5
 	root.look_at(to_pos, _safe_up(to_pos - from_pos))
 	var tw := root.create_tween()
 	tw.tween_property(mat, "albedo_color:a", 0.0, eff_dur)
+	var generation := _stage_generation
 	tw.finished.connect(func():
-		if is_instance_valid(root):
+		if generation != _stage_generation or not is_instance_valid(root):
+			return
+		root.hide()
+		if _beam_pool.size() < 80:
+			_beam_pool.append(root)
+		else:
 			root.queue_free()
 	)
 
@@ -1053,11 +1266,18 @@ func spawn_ring_wave(pos: Vector3, start_r: float, end_r: float, color: Color,
 	if parent == null:
 		return
 	var mesh := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.inner_radius = maxf(1.0 - thickness, 0.55)
-	torus.outer_radius = 1.0
-	torus.rings = 16 if GraphicsSettings.low_quality else 28
-	torus.ring_segments = 8
+	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var inner_r := snappedf(maxf(1.0 - thickness, 0.55), 0.02)
+	var tkey := [inner_r, GraphicsSettings.low_quality]
+	var torus: TorusMesh = _ring_torus_cache.get(tkey)
+	if torus == null:
+		torus = TorusMesh.new()
+		torus.inner_radius = inner_r
+		torus.outer_radius = 1.0
+		torus.rings = 16 if GraphicsSettings.low_quality else 28
+		torus.ring_segments = 8
+		if _ring_torus_cache.size() < 32:
+			_ring_torus_cache[tkey] = torus
 	mesh.mesh = torus
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -1130,6 +1350,7 @@ func create_blockade_trap_visual(radius: float, slow_ratio: float) -> Node3D:
 	_init_shared_resources()
 	var root := Node3D.new()
 	var grid_mesh := MeshInstance3D.new()
+	grid_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(radius * 2.0, radius * 2.0)
 	grid_mesh.mesh = plane
@@ -1143,6 +1364,7 @@ func create_blockade_trap_visual(radius: float, slow_ratio: float) -> Node3D:
 	root.add_child(grid_mesh)
 
 	var ring := MeshInstance3D.new()
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var torus := TorusMesh.new()
 	torus.inner_radius = maxf(radius - 0.11, 0.2)
 	torus.outer_radius = radius
@@ -1182,6 +1404,7 @@ func spawn_vertical_pillar(pos: Vector3, radius: float, height: float, color: Co
 	root.global_position = Vector3(pos.x, 0.0, pos.z)
 
 	var outer := MeshInstance3D.new()
+	outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = radius * 0.85
 	cyl.bottom_radius = radius
@@ -1197,6 +1420,7 @@ func spawn_vertical_pillar(pos: Vector3, radius: float, height: float, color: Co
 	root.add_child(outer)
 
 	var inner := MeshInstance3D.new()
+	inner.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var icyl := CylinderMesh.new()
 	icyl.top_radius = radius * 0.36
 	icyl.bottom_radius = radius * 0.42

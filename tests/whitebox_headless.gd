@@ -25,6 +25,8 @@ func _run_all() -> void:
 	SaveManager.save_path = _temp.get_current_dir().path_join("whitebox.dat")
 	preload("res://scripts/systems/player_preferences.gd").config_path = _temp.get_current_dir().path_join("whitebox_prefs.cfg")
 	SaveManager.load_state()
+	# Existing weapon/arena tests cover an account with all eight weapons.
+	SaveManager._state.meta.merge(preload("res://scripts/systems/weapon_unlock_progress.gd").defaults(true), true)
 	GameManager.restore_run()
 
 	await _test_main_and_run_flow()
@@ -110,7 +112,7 @@ func _test_v2_first_chapter_arenas() -> void:
 	_expect(airlock_model != null and airlock_model.find_child("I04_RadialLockRods", true, false) != null,
 		"chapter I Boss loads I-04 and its radial lock rods")
 	var boss_wave: Array[Node3D] = airlock.get_living_enemies()
-	_expect(boss_wave.size() == 3 and boss_wave[0].boss_ai != null
+	_expect(boss_wave.size() == 6 and boss_wave[0].boss_ai != null
 		and boss_wave[0].boss_ai.id == "shelter_guardian", "I-04 keeps the chapter I Boss encounter")
 	await _check_arena_routes(airlock, Vector2.ZERO,
 		[Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN], 10.5, "I-04 radial lanes")
@@ -232,7 +234,7 @@ func _test_v2_second_chapter_arenas() -> void:
 		"chapter II Boss loads II-04 and the main reflector backframe")
 	var boss_wave: Array[Node3D] = broadcast.get_living_enemies()
 	var boss: Node3D = boss_wave[0] if not boss_wave.is_empty() else null
-	_expect(boss_wave.size() == 3 and boss != null and boss.boss_ai != null
+	_expect(boss_wave.size() == 6 and boss != null and boss.boss_ai != null
 		and boss.boss_ai.id == "broadcast_warden", "II-04 keeps the chapter II Boss encounter")
 	if boss != null:
 		boss.boss_attack_telegraphed.emit("broadcast_fan", Vector3.BACK, 0.62)
@@ -367,8 +369,8 @@ func _test_v2_third_chapter_arenas() -> void:
 		"chapter III Boss loads III-04 and the folded load plates")
 	var last_wave: Array[Node3D] = singularity.get_living_enemies()
 	var final_boss: Node3D = last_wave[0] if not last_wave.is_empty() else null
-	_expect(last_wave.size() == 4 and final_boss != null and final_boss.boss_ai != null
-		and final_boss.boss_ai.id == "deadline_sentinel", "III-04 keeps the final Boss and original wave")
+	_expect(last_wave.size() == 7 and final_boss != null and final_boss.boss_ai != null
+		and final_boss.boss_ai.id == "deadline_sentinel", "III-04 keeps the final Boss with reinforcements")
 	if final_boss != null:
 		final_boss.boss_attack_telegraphed.emit("fracture_sweep", Vector3.BACK, 0.70)
 		_expect(singularity.get_active_telegraph_count() == 1, "III-04 shows the fracture sweep")
@@ -471,12 +473,23 @@ func _test_dual_weapons() -> void:
 	var p: CharacterBody3D = arena.get_player()
 	p.set_physics_process(false)
 	p.global_position = Vector3(0.0, 0.0, 8.0)
+	p.weapon.crit_chance = 0.0
+	p.weapon.try_fire(Vector3.FORWARD)
+	for _i in 18:
+		await get_tree().physics_frame
+	_expect(is_equal_approx(e2.hp, e2_hp_before), "noncritical pulse does not chain")
+	p.weapon.crit_chance = 1.0
 	p.weapon.try_fire(Vector3(0.0, 0.0, -1.0))
 	for _i in 18:
 		await get_tree().physics_frame
-	_expect(not is_instance_valid(e1) or float(e1.get("hp")) < 38.0, "pulse_assault damages primary enemy")
+	_expect(not is_instance_valid(e1) or float(e1.get("hp")) < float(e1.get("max_hp")), "pulse_assault damages primary enemy")
 	_expect(not is_instance_valid(e2) or float(e2.get("hp")) < e2_hp_before, "pulse_chain arcs to nearby enemy")
 
+	# Surviving pulse targets must not intercept the next, independent test.
+	for prior in [e1, e2]:
+		if is_instance_valid(prior):
+			prior.queue_free()
+	await get_tree().process_frame
 	run["weapon_id"] = "gravity_collapse"
 	mods = CombatDefs.build_combat_modifiers(GameManager.content, run, SaveManager.meta_data)
 	p.apply_run_modifiers(mods, arena, arena.camera)
@@ -488,12 +501,16 @@ func _test_dual_weapons() -> void:
 	boss.move_speed = 0.0
 	var boss_hp_before: float = float(boss.get("hp"))
 	p.weapon.try_fire(Vector3(0.0, 0.0, -1.0))
-	for _i in 140:
+	# Sample attraction before the detonation pushes surviving enemies away.
+	for _i in 36:
 		await get_tree().physics_frame
 	var mob_dist_after := Vector2(mob.global_position.x - 0.0, mob.global_position.z - 4.5).length() if is_instance_valid(mob) else 0.0
 	var boss_dist_after := Vector2(boss.global_position.x - 0.0, boss.global_position.z - 4.5).length() if is_instance_valid(boss) else 0.0
 	_expect(not is_instance_valid(mob) or mob_dist_after < 2.4, "singularity pulls and detonates normal enemy")
 	_expect(not is_instance_valid(mob) or mob_dist_after < boss_dist_after, "boss resists singularity pull more than mob")
+	for _i in 104:
+		await get_tree().physics_frame
+	_expect(not is_instance_valid(mob) or mob.hp < mob.max_hp, "singularity damages the V3 target")
 	_expect(float(boss.get("hp")) < boss_hp_before, "singularity + echo damages Boss")
 
 	arena.queue_free()
@@ -520,6 +537,8 @@ func _test_hazards_and_safe_zone() -> void:
 
 	var mob: Node3D = arena.spawn_enemy("rusher", flare.global_position, 100, [])
 	mob.move_speed = 0.0
+	_expect(is_equal_approx(mob.hp, 300.0), "V3 rusher baseline before hazard damage")
+	mob.hp = 95.0 # Wounded fixture at the exact lethal flare boundary.
 	for _i in 75:
 		await get_tree().physics_frame
 	_expect(is_instance_valid(mob), "solar flare does not deal damage before 1.5s telegraph")
@@ -652,6 +671,7 @@ func _test_review_regressions() -> void:
 			var choices2: Array = GameManager.get_run_state()["pending_cards"][0]["choices"]
 			GameManager.choose_gold_card(String(choices2[0]))
 		if chapter < 3:
+			GameManager.choose_leap(GameManager.leap_choices()[0])
 			GameManager.advance_chapter(0)
 
 	_expect(DirAccess.make_dir_absolute(SaveManager.save_path + ".tmp") == OK, "inject .tmp write blocker")
@@ -745,7 +765,7 @@ func _test_step3a_weapons_hazards_and_ui() -> void:
 	var main := MainScene.instantiate()
 	get_tree().root.add_child(main)
 	await get_tree().process_frame
-	var w_grid: Node = main.menus.find_child("WeaponGrid", true, false)
+	var w_grid: Node = main.menus.find_child("DualWeaponGrid", true, false)
 	_expect(w_grid is GridContainer and (w_grid as GridContainer).columns == 4 and w_grid.get_child_count() == 8, "prep screen uses 4-column grid for 8 weapons")
 	main.queue_free()
 	await get_tree().process_frame
@@ -773,7 +793,11 @@ func _test_step3a_weapons_hazards_and_ui() -> void:
 		await get_tree().physics_frame
 	for _i in 15:
 		await get_tree().physics_frame
-	_expect(not is_instance_valid(s1) and not is_instance_valid(s2) and not is_instance_valid(s3), "charged_piercing pierces 3 aligned enemies")
+	for target in [s1,s2,s3]:
+		_expect(is_instance_valid(target) and target.hp < target.max_hp, "charged_piercing hits each aligned V3 target")
+		if is_instance_valid(target):
+			target.queue_free()
+	await get_tree().process_frame
 
 	# 3. sophon_scatter (scatter) hits and knocks back close enemy
 	run["weapon_id"] = "sophon_scatter"
@@ -874,6 +898,7 @@ func _test_step3a_weapons_hazards_and_ui() -> void:
 	_expect(orbit_safe_dist >= arena.SAFE_ZONE_RADIUS + 3.4, "unstable_orbit never overlaps safe zone")
 	var omob: Node3D = arena.spawn_enemy("rusher", orbit.global_position, 100, [])
 	omob.move_speed = 0.0
+	omob.hp = 78.0 # Wounded fixture at the lethal orbit boundary.
 	for _i in 75:
 		await get_tree().physics_frame
 	_expect(not is_instance_valid(omob), "unstable_orbit erupts after 1.1s and kills mob")
@@ -1214,7 +1239,7 @@ func _test_v2_vfx_system() -> void:
 	var beam_target: Node3D = arena.spawn_enemy("warden", Vector3(0.0, 0.0, -5.0), 100, [])
 	beam_target.set_physics_process(false)
 	p.global_position = Vector3(0.0, 0.0, 0.0)
-	p.weapon.configure({"weapon_id": "thermal_beam", "weapon_def": GameManager.content.weapons[3], "weapon_effects": {"magazine_bonus": 4}}, arena)
+	p.weapon.configure({"weapon_id": "curvature_laser", "weapon_def": GameManager.content.weapons[3], "weapon_effects": {"magazine_bonus": 4}}, arena)
 	_expect(p.weapon.reload_ring_segments == 3, "magazine_bonus adds an extra segment to reload progress ring")
 	p.weapon.fire_cooldown = 0.50
 	p.weapon.update_trigger(true, Vector3.FORWARD, 0.016)

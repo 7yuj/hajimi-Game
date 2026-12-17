@@ -1,12 +1,22 @@
 extends Node3D
+
+const Balance = preload("res://scripts/systems/balance_config.gd")
+static var gravity: Dictionary = Balance.weapons.gravity_collapse.mode_parameters
+
 ## 多态 3D 弹道体：脉冲弹、光粒贯穿、智子散射、水滴弹射、浮游标记弹、二向封锁波、奇点球与敌方弹幕。
 
+const MODE_IDS := {"singularity":"gravity_collapse", "piercing":"light_sniper", "scatter":"sophon_scatter",
+	"ricochet":"droplet_resonance", "drone_mark_shot":"floating_sentry", "shockwave":"dimensional_blockade"}
+var skills
+var shot := {}
+var reflected := false
+var last_crit := false
 var mode: String = "pulse"
 var direction: Vector3 = Vector3.FORWARD
-var speed: float = 28.0
-var damage: float = 12.0
-var crit_chance: float = 0.08
-var pull_radius: float = 4.0
+var speed: float
+var damage: float
+var crit_chance: float = Balance.units.player.crit
+var pull_radius: float
 var chain_ratio: float = 0.0
 var echo_ratio: float = 0.0
 var arena: Node = null
@@ -14,30 +24,34 @@ var arena_half: float = 13.5
 
 var _pierce_left: int = 1
 var _max_range: float = 0.0
-var _knockback: float = 2.2
+var _knockback: float
 var _bounces_left: int = 0
-var _bounce_radius: float = 5.0
-var _bounce_retention: float = 0.75
-var _mark_seconds: float = 4.0
-var _wave_width: float = 3.0
-var _trap_seconds: float = 3.0
-var _trap_radius: float = 2.1
-var _slow_ratio: float = 0.30
+var _bounce_radius: float
+var _bounce_retention: float
+var _mark_seconds: float
+var _wave_width: float
+var _trap_seconds: float
+var _trap_radius: float
+var _slow_ratio: float
 
 var _hit_ids: Dictionary = {}
 var _ignore_eid: int = 0
 var _traveled: float = 0.0
-var _lifetime: float = 1.2
+var _lifetime: float
 var _in_vortex: bool = false
 var _vortex_timer: float = 0.0
-var _vortex_duration: float = 1.05
+var _vortex_duration: float = gravity.vortex_seconds
 var _tick_timer: float = 0.0
+var _passive_timer := 0.0
+var _hit_padding: float
 var _echo_pending: bool = false
 var _echo_timer: float = 0.0
 var _visual_mesh: MeshInstance3D
 var _ring_mesh: MeshInstance3D
 var _trail_mesh: MeshInstance3D
 var _outer_glow_mesh: MeshInstance3D
+var _visual_offset := Vector3.ZERO
+
 
 
 func setup(params: Dictionary) -> void:
@@ -46,9 +60,14 @@ func setup(params: Dictionary) -> void:
 	direction = (dir_var if dir_var is Vector3 else Vector3.FORWARD).normalized()
 	if direction.length() < 0.01:
 		direction = Vector3.FORWARD
-	damage = float(params.get("damage", 12.0))
-	crit_chance = float(params.get("crit_chance", 0.08))
-	pull_radius = float(params.get("pull_radius", 4.0))
+	var weapon: Dictionary = Balance.weapons[MODE_IDS.get(mode, "pulse_assault")]
+	var config: Dictionary = Balance.units.enemy_orb if mode == "enemy_orb" else weapon.mode_parameters
+	damage = float(params.get("damage", weapon.damage))
+	if mode in ["pulse", "piercing", "drone_mark_shot", "ricochet", "scatter"]:
+		_hit_padding = config.hit_padding
+		_knockback = float(params.get("knockback", config.knockback))
+	crit_chance = float(params.get("crit_chance", Balance.units.player.crit))
+	pull_radius = float(params.get("pull_radius", Balance.weapons.gravity_collapse.pull_radius))
 	chain_ratio = float(params.get("chain_ratio", 0.0))
 	echo_ratio = float(params.get("echo_ratio", 0.0))
 	arena = params.get("arena", null)
@@ -56,49 +75,36 @@ func setup(params: Dictionary) -> void:
 
 	_pierce_left = int(params.get("pierce_count", 1))
 	_max_range = float(params.get("max_range", 0.0))
-	_knockback = float(params.get("knockback", 2.2))
 	_bounces_left = int(params.get("bounce_count", 0))
-	_bounce_radius = float(params.get("bounce_radius", 5.0))
-	_bounce_retention = float(params.get("bounce_damage_retention", 0.75))
-	_mark_seconds = float(params.get("mark_seconds", 4.0))
-	_wave_width = float(params.get("wave_width", 3.0))
-	_trap_seconds = float(params.get("trap_seconds", 3.0))
-	_trap_radius = float(params.get("trap_radius", 2.1))
-	_slow_ratio = float(params.get("slow_ratio", 0.30))
+	_bounce_radius = float(params.get("bounce_radius", Balance.weapons.droplet_resonance.mode_parameters.bounce_radius))
+	_bounce_retention = float(params.get("bounce_damage_retention", Balance.weapons.droplet_resonance.mode_parameters.bounce_damage_retention))
+	_mark_seconds = float(params.get("mark_seconds", Balance.weapons.floating_sentry.mode_parameters.mark_seconds))
+	_wave_width = float(params.get("wave_width", Balance.weapons.dimensional_blockade.mode_parameters.wave_width))
+	_trap_seconds = float(params.get("trap_seconds", Balance.weapons.dimensional_blockade.mode_parameters.trap_seconds))
+	_trap_radius = float(params.get("trap_radius", Balance.weapons.dimensional_blockade.mode_parameters.trap_radius))
+	_slow_ratio = float(params.get("slow_ratio", Balance.weapons.dimensional_blockade.mode_parameters.slow_ratio))
 
-	var default_speed: float = 28.0
-	var default_life: float = 1.15
-	match mode:
-		"singularity":
-			default_speed = 9.5
-			default_life = 1.2
-		"enemy_orb":
-			default_speed = 9.0
-			default_life = 3.5
-		"piercing":
-			default_speed = 47.0
-			default_life = 0.85
-		"scatter":
-			default_speed = 26.0
-			default_life = 0.55
-		"ricochet":
-			default_speed = 32.0
-			default_life = 1.1
-		"drone_mark_shot":
-			default_speed = 30.0
-			default_life = 1.0
-		"shockwave":
-			default_speed = 16.0
-			default_life = 0.9
-	speed = float(params.get("speed", default_speed))
-	_lifetime = float(params.get("lifetime", default_life))
+	speed = float(params.get("speed", config.projectile_speed))
+	_lifetime = float(params.get("lifetime", config.lifetime))
 	_build_visual()
+	if params.has("visual_start"):
+		_visual_offset = to_local(params.visual_start)
+		_shift_visual(_visual_offset)
+
+
+func _shift_visual(amount: Vector3) -> void:
+	_visual_mesh.position += amount
+	if _trail_mesh:
+		_trail_mesh.position += amount
+	if _ring_mesh:
+		_ring_mesh.position += amount
 
 
 func _build_visual() -> void:
 	if _visual_mesh != null:
 		return
 	_visual_mesh = MeshInstance3D.new()
+	_visual_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	match mode:
@@ -156,6 +162,7 @@ func _build_visual() -> void:
 			_visual_mesh.mesh = sph
 			mat.albedo_color = VfxManager.COL_GRAVITY
 			_ring_mesh = MeshInstance3D.new()
+			_ring_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			var torus := TorusMesh.new()
 			torus.inner_radius = 0.42
 			torus.outer_radius = 0.56
@@ -173,6 +180,7 @@ func _build_visual() -> void:
 			_visual_mesh.mesh = orb
 			mat.albedo_color = VfxManager.COL_DANGER
 			_outer_glow_mesh = MeshInstance3D.new()
+			_outer_glow_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			var glow := SphereMesh.new()
 			glow.radius = 0.33
 			glow.height = 0.66
@@ -190,6 +198,7 @@ func _build_visual() -> void:
 
 func _attach_trail(width: float, length: float, color: Color, z_offset: float) -> void:
 	_trail_mesh = MeshInstance3D.new()
+	_trail_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var box := BoxMesh.new()
 	box.size = Vector3(width, minf(width, 0.14), length)
 	_trail_mesh.mesh = box
@@ -204,6 +213,11 @@ func _attach_trail(width: float, length: float, color: Color, z_offset: float) -
 
 
 func _physics_process(delta: float) -> void:
+	# Blend the art onto the existing collision path without changing point-blank hits.
+	if not _visual_offset.is_zero_approx():
+		var next := _visual_offset.move_toward(Vector3.ZERO, delta * speed * 0.65)
+		_shift_visual(next - _visual_offset)
+		_visual_offset = next
 	if _echo_pending:
 		_echo_timer -= delta
 		if _echo_timer <= 0.0:
@@ -218,6 +232,8 @@ func _physics_process(delta: float) -> void:
 	var step_speed: float = speed
 	if mode == "enemy_orb" and arena != null and arena.has_method("get_enemy_speed_multiplier_at"):
 		var sm := float(arena.get_enemy_speed_multiplier_at(global_position, false))
+		if arena.has_method("skill_field_scale"):
+			sm *= arena.skill_field_scale(global_position, true)
 		step_speed *= sm
 		if _trail_mesh != null:
 			# 低光速黑域内敌方弹幕拖尾拉长
@@ -238,9 +254,16 @@ func _physics_process(delta: float) -> void:
 
 	match mode:
 		"pulse", "scatter", "drone_mark_shot":
+			if mode == "scatter" and skills != null and shot.get("in_dome",false) and skills.ult_left > 0:
+				if skills.reflect(self):
+					queue_free()
+					return
+				range_done = false
 			if _check_single_hit(prev_pos) or hit_wall or range_done or _lifetime <= 0.0:
 				queue_free()
 		"piercing":
+			if skills != null:
+				skills.pierce_step(self,prev_pos)
 			if _check_piercing_hits(prev_pos) or hit_wall or _lifetime <= 0.0:
 				queue_free()
 		"ricochet":
@@ -253,7 +276,7 @@ func _physics_process(delta: float) -> void:
 					arena.spawn_blockade_trap(Vector3(global_position.x, 0.0, global_position.z), _trap_radius, _trap_seconds, _slow_ratio)
 				queue_free()
 		"singularity":
-			if hit_wall or _traveled >= 8.5 or _lifetime <= 0.0 or _touches_any_enemy(0.75):
+			if hit_wall or _traveled >= gravity.range or _lifetime <= 0.0 or _touches_any_enemy(gravity.contact_radius):
 				_enter_vortex()
 		_:
 			if _check_enemy_orb_hit() or hit_wall or _lifetime <= 0.0:
@@ -272,10 +295,17 @@ func _segment_dist_xz(a: Vector3, b: Vector3, p: Vector3) -> float:
 
 func _apply_hit_damage(enemy: Node3D, base_dmg: float, impulse_dir: Vector3, kb: float) -> float:
 	var is_crit: bool = randf() < crit_chance
-	var final_dmg: float = base_dmg * (1.5 if is_crit else 1.0)
+	last_crit = is_crit
+	if skills != null:
+		if base_dmg > 0.0 and is_instance_valid(enemy) and not enemy.is_dead:
+			skills.basic_hit()
+		base_dmg = skills.before_hit(self,enemy,base_dmg)
+	var final_dmg: float = base_dmg * (float(Balance.units.player.crit_mult) if is_crit else 1.0)
 	var hit_pos := enemy.global_position + Vector3(0.0, 0.65, 0.0)
 	if enemy.has_method("take_damage"):
 		enemy.take_damage(final_dmg, impulse_dir * kb, false, is_crit)
+		if skills != null:
+			skills.on_hit(self,enemy)
 	# 高频脉冲突击（7.5/s）普攻与暴击共享 100ms 火花限流，暴击震屏/顿帧亦按 100ms 合并；非高频武器暴击保持即时触发
 	var throttle := "pulse_hit" if mode == "pulse" else ""
 	var spark_col := VfxManager.COL_AMBER if is_crit else _mode_spark_color()
@@ -315,9 +345,12 @@ func _check_single_hit(prev_pos: Vector3) -> bool:
 		if not is_instance_valid(enemy):
 			continue
 		var hit_r: float = float(enemy.get("hit_radius")) if enemy.get("hit_radius") != null else 0.7
-		if _segment_dist_xz(prev_pos, global_position, enemy.global_position) <= hit_r + 0.35:
+		if _segment_dist_xz(prev_pos, global_position, enemy.global_position) <= hit_r + _hit_padding:
+			if _hit_ids.has(enemy.get_instance_id()):
+				continue
+			_hit_ids[enemy.get_instance_id()] = true
 			var final_dmg: float = _apply_hit_damage(enemy, damage, direction, _knockback)
-			if mode == "pulse" and chain_ratio > 0.0:
+			if mode == "pulse" and last_crit and chain_ratio > 0.0:
 				_trigger_pulse_chain(enemy, final_dmg * chain_ratio)
 			elif mode == "scatter":
 				if VfxManager.can_emit_throttled("scatter_kb", 90):
@@ -326,7 +359,9 @@ func _check_single_hit(prev_pos: Vector3) -> bool:
 					VfxManager.request_shake(VfxManager.ShakeTier.LIGHT)
 			elif mode == "drone_mark_shot" and enemy.has_method("apply_mark"):
 				enemy.apply_mark(_mark_seconds)
-			return true
+			_pierce_left -= 1
+			if _pierce_left <= 0:
+				return true
 	return false
 
 
@@ -341,7 +376,7 @@ func _check_piercing_hits(prev_pos: Vector3) -> bool:
 		if _hit_ids.has(eid):
 			continue
 		var hit_r: float = float(enemy.get("hit_radius")) if enemy.get("hit_radius") != null else 0.7
-		if _segment_dist_xz(prev_pos, global_position, enemy.global_position) <= hit_r + 0.38:
+		if _segment_dist_xz(prev_pos, global_position, enemy.global_position) <= (hit_r + _hit_padding) * (1.0 + skills.pl.width_bonus if skills != null and skills.passive else 1.0):
 			_hit_ids[eid] = true
 			_apply_hit_damage(enemy, damage, direction, _knockback)
 			var pierce_pos: Vector3 = enemy.global_position + Vector3(0.0, 1.05, 0.0)
@@ -368,7 +403,7 @@ func _check_ricochet_hit(prev_pos: Vector3) -> bool:
 		if eid == _ignore_eid:
 			continue
 		var hit_r: float = float(enemy.get("hit_radius")) if enemy.get("hit_radius") != null else 0.7
-		if _segment_dist_xz(prev_pos, global_position, enemy.global_position) <= hit_r + 0.35:
+		if _segment_dist_xz(prev_pos, global_position, enemy.global_position) <= hit_r + _hit_padding:
 			_apply_hit_damage(enemy, damage, direction, _knockback)
 			_hit_ids[eid] = true
 			if _bounces_left > 0:
@@ -382,11 +417,14 @@ func _check_ricochet_hit(prev_pos: Vector3) -> bool:
 					VfxManager.request_shake(VfxManager.ShakeTier.LIGHT)
 					global_position = from_pos
 					direction = Vector3(to_pos.x - from_pos.x, 0.0, to_pos.z - from_pos.z).normalized()
+					if skills != null:
+						skills.bounce(self,enemy)
 					damage *= _bounce_retention
 					_bounces_left -= 1
 					_ignore_eid = eid
 					_traveled = 0.0
-					_lifetime = 1.0
+					_lifetime = Balance.weapons.droplet_resonance.mode_parameters.bounce_lifetime
+					_visual_offset = Vector3.ZERO
 					if _visual_mesh != null:
 						# 已入树子节点不可用 look_at_from_position(Vector3.ZERO,...) 否则会移回世界原点
 						_visual_mesh.position = Vector3.ZERO
@@ -396,6 +434,12 @@ func _check_ricochet_hit(prev_pos: Vector3) -> bool:
 						_trail_mesh.position = direction * -0.78
 						_trail_mesh.look_at(global_position + _trail_mesh.position + direction, Vector3.UP)
 					return false
+			if skills != null:
+				if _bounces_left <= 0 and skills.passive:
+					skills.cut_hit(shot,enemy,skills.pl.return_damage)
+				while _bounces_left > 0 and skills.beacon(self,enemy):
+					if not is_instance_valid(enemy) or enemy.is_dead:
+						break
 			return true
 	return false
 
@@ -434,16 +478,17 @@ func _check_shockwave_hits() -> void:
 			continue
 		var rel := Vector3(enemy.global_position.x - global_position.x, 0.0, enemy.global_position.z - global_position.z)
 		var hit_r: float = float(enemy.get("hit_radius")) if enemy.get("hit_radius") != null else 0.7
-		if absf(rel.dot(right)) <= _wave_width * 0.5 + hit_r and absf(rel.dot(direction)) <= 0.55 + hit_r:
+		var canvas: bool = skills != null and skills.ult_left > 0 and skills.ultimate and skills.flat(enemy.global_position-skills.center).length() <= skills.u.radius
+		if canvas or (absf(rel.dot(right)) <= _wave_width * 0.5 + hit_r and absf(rel.dot(direction)) <= Balance.weapons.dimensional_blockade.mode_parameters.wave_half_depth + hit_r):
 			_hit_ids[eid] = true
-			_apply_hit_damage(enemy, damage, direction, 4.2)
+			_apply_hit_damage(enemy, damage, direction, Balance.weapons.dimensional_blockade.mode_parameters.push)
 			VfxManager.spawn_ring_wave(Vector3(enemy.global_position.x, 0.08, enemy.global_position.z), 0.3, 1.5, VfxManager.COL_BLOCKADE, 0.22, 0.20)
 			VfxManager.request_shake(VfxManager.ShakeTier.MEDIUM)
 
 
 func _trigger_pulse_chain(primary: Node3D, chain_dmg: float) -> void:
 	var best: Node3D = null
-	var best_dist: float = 5.5
+	var best_dist: float = Balance.weapons.pulse_assault.mode_parameters.chain_radius
 	var enemies: Array = arena.get_living_enemies()
 	for enemy in enemies:
 		if not is_instance_valid(enemy) or enemy == primary:
@@ -485,42 +530,67 @@ func _process_vortex(delta: float) -> void:
 		_ring_mesh.rotate_y(delta * 5.0)
 	VfxManager.spawn_vortex_suction_motes(global_position, pull_radius, VfxManager.COL_GRAVITY_BRIGHT)
 	if arena != null and arena.has_method("get_living_enemies"):
-		var do_tick: bool = _tick_timer >= 0.35
+		_passive_timer += delta
+		var passive_tick: bool = skills != null and _passive_timer >= skills.p.interval
+		if passive_tick:
+			_passive_timer -= skills.p.interval
+		var do_tick: bool = _tick_timer >= gravity.tick_interval
 		if do_tick:
-			_tick_timer = 0.0
+			_tick_timer -= gravity.tick_interval
 		for enemy in arena.get_living_enemies():
 			if not is_instance_valid(enemy):
 				continue
 			var offset := Vector3(global_position.x - enemy.global_position.x, 0.0, global_position.z - enemy.global_position.z)
 			var dist: float = offset.length()
-			if dist <= pull_radius and dist > 0.25:
+			if dist <= pull_radius and dist > gravity.pull_dead_zone and not enemy.is_boss:
 				var resist: float = float(enemy.get("pull_resistance_scale")) if enemy.get("pull_resistance_scale") != null else 1.0
-				var pull_step: Vector3 = offset.normalized() * 7.5 * resist * delta
+				var pull_step: Vector3 = offset.normalized() * gravity.pull_speed * resist * delta
 				if enemy.has_method("apply_external_pull"):
 					enemy.apply_external_pull(pull_step)
-			if do_tick and dist <= pull_radius and enemy.has_method("take_damage"):
-				enemy.take_damage(damage * 0.12, Vector3.ZERO, false)
+			if dist <= pull_radius and enemy.has_method("take_damage"):
+				if passive_tick:
+					skills.gravity_tick(self,enemy)
+				if do_tick:
+					if skills != null:
+						skills.basic_hit()
+					_gravity_hit(enemy,damage * gravity.tick_ratio,Vector3.ZERO,true)
 
 	if _vortex_timer >= _vortex_duration:
 		_detonate_singularity(damage, true)
 		if echo_ratio > 0.0:
 			_echo_pending = true
-			_echo_timer = 0.45
+			_echo_timer = gravity.echo_delay
 			if _visual_mesh != null:
 				_visual_mesh.scale = Vector3(0.7, 0.7, 0.7)
 		else:
 			queue_free()
 
 
+func _gravity_hit(enemy, amount: float, push: Vector3, allow_crit: bool) -> void:
+	var crit := allow_crit and randf() < crit_chance
+	if skills != null:
+		amount *= skills.multiplier()
+	enemy.take_damage(amount * (Balance.units.player.crit_mult if crit else 1.0), push, false,crit)
+
+
 func _detonate_singularity(det_damage: float, trigger_feedback: bool) -> void:
+	var radius: float = pull_radius * gravity.blast_scale
+	if skills != null and trigger_feedback:
+		var count := clampi(shot.hits.size()-1,0,skills.p.stack_cap)
+		radius *= 1.0 + count*skills.p.radius_bonus
+		det_damage *= 1.0 + count*skills.p.damage_bonus
 	if arena != null and arena.has_method("get_living_enemies"):
 		for enemy in arena.get_living_enemies():
 			if not is_instance_valid(enemy):
 				continue
 			var offset := Vector3(enemy.global_position.x - global_position.x, 0.0, enemy.global_position.z - global_position.z)
-			if offset.length() <= pull_radius * 1.05 and enemy.has_method("take_damage"):
-				var push: Vector3 = offset.normalized() * 4.5 if offset.length() > 0.05 else Vector3.ZERO
-				enemy.take_damage(det_damage, push, false)
+			if offset.length() <= radius and enemy.has_method("take_damage"):
+				var push: Vector3 = offset.normalized() * gravity.push if offset.length() > 0.05 else Vector3.ZERO
+				if skills != null and trigger_feedback:
+					skills.basic_hit()
+				_gravity_hit(enemy,det_damage,push,trigger_feedback)
+				if skills != null and trigger_feedback and enemy.is_dead:
+					skills.child_well(enemy.global_position)
 	if trigger_feedback and arena != null and arena.has_method("on_singularity_detonate"):
 		arena.on_singularity_detonate(global_position)
 	elif not trigger_feedback:

@@ -1,0 +1,5 @@
+{
+  "chapter": [1, 2, 3, 4],
+  "completion": [2, 4, 6, 8],
+  "red_route_bonus": 1
+}

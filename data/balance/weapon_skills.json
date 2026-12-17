@@ -1,0 +1,539 @@
+{
+  "dual_weapon": {
+    "swap_cooldown": 0.8,
+    "escort_drone_damage_scale": 0.40,
+    "stowed_heat_decay_per_second": 0.20,
+    "burst_checkpoint_seconds": 2.0,
+    "sustain_checkpoint_seconds": 8.0
+  },
+  "rules": {
+    "energy_cap": 100,
+    "ultimate_cost": 100,
+    "initial_energy": 0,
+    "energy_per_hit_window": 2.5,
+    "hit_window_seconds": 1,
+    "extra_energy_cap": 10,
+    "default_target_distance": 6,
+    "aim_width": 0.5,
+    "base_charges": 1,
+    "awakening_hp_ratio": 0.65,
+    "burst_seconds": 10,
+    "burst_multiplier": 2,
+    "sustain_multiplier": 1.5
+  },
+  "weapons": {
+    "pulse_assault": {
+      "awakening_name": "无限超导",
+      "passive": {
+        "name": "高频共振",
+        "base": {
+          "window": 2,
+          "radius": 5,
+          "hits": 8,
+          "overload_seconds": 5,
+          "rate_bonus": 0.12,
+          "arc_every": 4,
+          "arc_targets": 2,
+          "arc_damage": 9,
+          "solo_damage": 9
+        },
+        "leap_name": "超导回路",
+        "leap": {
+          "refresh_seconds": 5,
+          "refund": 1,
+          "interval": 0.6,
+          "refund_cap": 6
+        }
+      },
+      "active": {
+        "name": "脉冲横扫",
+        "cooldown": 10,
+        "base": {
+          "angle": 90,
+          "range": 8,
+          "damage": 90,
+          "push": 1.5,
+          "shock_seconds": 5,
+          "arc_damage": 12,
+          "interval": 0.5,
+          "hit_cap": 5
+        },
+        "leap_name": "过载齐射",
+        "leap": {
+          "refill": true,
+          "shots": 4,
+          "duration": 5,
+          "targets": 3,
+          "bonus_damage": 15
+        }
+      },
+      "ultimate": {
+        "name": "轨道电暴",
+        "base": {
+          "duration": 6,
+          "arcs_per_second": 3,
+          "damage": 15
+        },
+        "leap_name": "磁暴奇点",
+        "leap": {
+          "linked_damage": 16,
+          "interval": 0.5,
+          "round_cap": 12,
+          "final_damage": 120
+        }
+      },
+      "geometry": {
+        "passive_arc_radius": 5.0,
+        "active_shock_radius": 4.2,
+        "ultimate_radius": 7.5
+      }
+    },
+    "light_sniper": {
+      "awakening_name": "恒星贯穿",
+      "passive": {
+        "name": "质点校准",
+        "base": {
+          "weak_bonus": 0.2,
+          "charge_reduction": 0.1,
+          "energy": 1,
+          "stack_cap": 3
+        },
+        "leap_name": "引力透镜瞄准",
+        "leap": {
+          "width_bonus": 0.3,
+          "reduction_ignore": 0.2,
+          "instant_window": 3,
+          "instant_shots": 1
+        }
+      },
+      "active": {
+        "name": "反冲折射",
+        "cooldown": 12,
+        "base": {
+          "slide": 2.2,
+          "duration": 6,
+          "beams": 2,
+          "damage": 48,
+          "trigger_cap": 3
+        },
+        "leap_name": "多面镜阵",
+        "leap": {
+          "charges": 2,
+          "anchor_cap": 2,
+          "push_radius": 2.5,
+          "push": 1.5,
+          "anchors_per_shot": 1
+        }
+      },
+      "ultimate": {
+        "name": "相对论光粒",
+        "base": {
+          "lock_seconds": 0.35,
+          "damage": 390,
+          "rift_damage": 42,
+          "interval": 1,
+          "ticks": 5,
+          "execute_normal": 0.12,
+          "execute_elite": 0.06
+        },
+        "leap_name": "恒星质量点",
+        "leap": {
+          "delay": 0.8,
+          "radius": 4,
+          "blast_damage": 210,
+          "rift_burst": 90
+        }
+      },
+      "geometry": {
+        "active_anchor_radius": 1.2,
+        "active_beam_range": 9.5,
+        "ultimate_length": 18.0,
+        "ultimate_width": 0.95,
+        "weak_radius_ratio": 0.48,
+        "pierce_retention": 0.9
+      }
+    },
+    "sophon_scatter": {
+      "awakening_name": "无限镜界",
+      "passive": {
+        "name": "斥力壁垒",
+        "base": {
+          "range": 4,
+          "hits": 4,
+          "shield": 4,
+          "shield_cap": 16,
+          "duration": 4,
+          "collision_damage": 36,
+          "stagger": 0.45
+        },
+        "leap_name": "微维共振甲",
+        "leap": {
+          "damage": 3,
+          "radius": 1.2,
+          "hit_cap": 6,
+          "refund": 1,
+          "refund_cap": 2
+        }
+      },
+      "active": {
+        "name": "低维冲压",
+        "cooldown": 10,
+        "base": {
+          "angle": 100,
+          "range": 6,
+          "damage": 105,
+          "erase_cap": 12,
+          "push": 3,
+          "window": 4,
+          "targets": 3,
+          "bonus_damage": 75
+        },
+        "leap_name": "镜像折跃突击",
+        "leap": {
+          "dash": 2.2,
+          "evade_seconds": 0.18,
+          "counter_damage": 16,
+          "hit_cap": 5
+        }
+      },
+      "ultimate": {
+        "name": "智子盲区",
+        "base": {
+          "radius": 6,
+          "duration": 7,
+          "orb_slow": 0.45,
+          "windup_bonus": 0.25,
+          "bounces": 1,
+          "damage": 4,
+          "hit_cap": 7
+        },
+        "leap_name": "万镜杀阵",
+        "leap": {
+          "radius": 7.5,
+          "final_damage": 160
+        }
+      },
+      "geometry": {
+        "active_counter_range": 7.5
+      }
+    },
+    "curvature_laser": {
+      "awakening_name": "超光速领域",
+      "passive": {
+        "name": "临界热流",
+        "base": {
+          "min_heat": 0.75,
+          "max_heat": 1,
+          "damage_bonus": 0.1,
+          "shield_per_second": 1,
+          "perfect_low": 0.8,
+          "perfect_high": 0.95,
+          "vent_seconds": 0.35,
+          "boost_seconds": 2,
+          "rate_bonus": 0.1
+        },
+        "leap_name": "热滞相变",
+        "leap": {
+          "radius": 3,
+          "damage": 36,
+          "push": 1.5,
+          "retain_seconds": 1.5
+        }
+      },
+      "active": {
+        "name": "曲率棱镜",
+        "cooldown": 12,
+        "base": {
+          "duration": 5,
+          "beams": 2,
+          "interval": 0.1,
+          "damage": 3,
+          "per_second_cap": 60
+        },
+        "leap_name": "双棱共振腔",
+        "leap": {
+          "charges": 2,
+          "prism_cap": 2,
+          "link_dps": 20,
+          "heat_reduction": 0.15,
+          "range_bonus": 3
+        }
+      },
+      "ultimate": {
+        "name": "曲率超频",
+        "base": {
+          "duration": 5,
+          "width_bonus": 0.6,
+          "piercing": true,
+          "trail_damage": 48,
+          "interval": 1,
+          "ticks": 5
+        },
+        "leap_name": "光速航迹扫荡",
+        "leap": {
+          "side_beam_piercing": true,
+          "clear_heat": true,
+          "final_damage": 180
+        }
+      },
+      "geometry": {
+        "active_sub_range": 8.5,
+        "active_link_max_dist": 9.0,
+        "ultimate_width": 0.9,
+        "normal_vent_seconds": 0.8,
+        "overheat_lock_seconds": 1.45,
+        "prism_radius": 1.2
+      }
+    },
+    "gravity_collapse": {
+      "awakening_name": "黑域降临",
+      "passive": {
+        "name": "质量反噬",
+        "base": {
+          "damage_bonus": 0.08,
+          "radius_bonus": 0.05,
+          "stack_cap": 5,
+          "resist_damage": 9,
+          "interval": 0.35,
+          "hit_cap": 3,
+          "vulnerability": 0.02,
+          "duration": 3,
+          "vulnerability_cap": 5
+        },
+        "leap_name": "链式潮汐",
+        "leap": {
+          "count": 1,
+          "radius": 2.5,
+          "delay": 0.8,
+          "damage": 25,
+          "interval": 3
+        }
+      },
+      "active": {
+        "name": "强制坍缩",
+        "cooldown": 10,
+        "base": {
+          "damage": 160,
+          "radius": 4,
+          "duration": 1.2,
+          "rift_damage": 45
+        },
+        "leap_name": "双极引力锁",
+        "leap": {
+          "link_seconds": 2,
+          "link_damage": 45,
+          "mirror_points": 1,
+          "extra_damage_cap": 250
+        }
+      },
+      "ultimate": {
+        "name": "事件视界",
+        "base": {
+          "radius": 6,
+          "duration": 6,
+          "interval": 1,
+          "damage": 48,
+          "final_damage": 220,
+          "damage_per_orb": 6,
+          "radius_per_orb": 0.08,
+          "orb_cap": 15
+        },
+        "leap_name": "奇点吞星",
+        "leap": {
+          "wave_damage": 45,
+          "wave_cap": 4,
+          "slow": 0.35,
+          "slow_seconds": 3
+        }
+      },
+      "geometry": {
+        "active_link_max_dist": 10.0,
+        "active_channel_width": 1.35,
+        "active_mirror_offset": 5.0,
+        "ultimate_wave_radius": 7.2
+      }
+    },
+    "droplet_resonance": {
+      "awakening_name": "强互作用力解放",
+      "passive": {
+        "name": "绝对光滑",
+        "base": {
+          "speed_bonus": 0.1,
+          "crit_bonus": 0.03,
+          "stack_cap": 3,
+          "refund_bounces": 3,
+          "refund": 1,
+          "energy": 1,
+          "refund_cap": 3
+        },
+        "leap_name": "锐角共鸣",
+        "leap": {
+          "trail_seconds": 0.8,
+          "damage": 9,
+          "hit_cap": 2,
+          "return_damage": 9
+        }
+      },
+      "active": {
+        "name": "镜面信标",
+        "cooldown": 10,
+        "base": {
+          "count": 1,
+          "duration": 6,
+          "radius": 5,
+          "return_cap": 2
+        },
+        "leap_name": "多面共振阵",
+        "leap": {
+          "charges": 2,
+          "beacon_cap": 2,
+          "split_damage": 8,
+          "split_cap": 1,
+          "extra_damage_cap": 48
+        }
+      },
+      "ultimate": {
+        "name": "末日航迹",
+        "base": {
+          "count": 4,
+          "duration": 5,
+          "hits": 5,
+          "damage": 16
+        },
+        "leap_name": "强互作用力齐鸣",
+        "leap": {
+          "trail_damage": 44,
+          "hit_cap": 5
+        }
+      },
+      "geometry": {
+        "passive_slash_width": 1.35,
+        "ultimate_orbit_radius": 5.6,
+        "ultimate_trail_width": 0.42
+      }
+    },
+    "floating_sentry": {
+      "awakening_name": "天基战争网络",
+      "passive": {
+        "name": "协同信标",
+        "base": {
+          "interval": 1,
+          "stack_cap": 4,
+          "rate_bonus": 0.02,
+          "reduction_ignore": 0.02,
+          "transfer_radius": 8,
+          "transfer_interval": 1
+        },
+        "leap_name": "分布式算力",
+        "leap": {
+          "min_drones": 2,
+          "group_damage": 5,
+          "interval": 0.5
+        }
+      },
+      "active": {
+        "name": "战术变阵",
+        "cooldown": 14,
+        "base": {
+          "damage": 120,
+          "defense_seconds": 3,
+          "interval": 0.5,
+          "intercept_cap": 6
+        },
+        "leap_name": "前出歼灭阵",
+        "leap": {
+          "count": 2,
+          "duration": 4,
+          "dps": 6,
+          "mark_cap": 3
+        }
+      },
+      "ultimate": {
+        "name": "星际阵列",
+        "base": {
+          "count": 3,
+          "duration": 6,
+          "group_dps": 34,
+          "extra_targets": 4,
+          "peripheral_dps": 16,
+          "rate_bonus": 0.15
+        },
+        "leap_name": "天基同步网",
+        "leap": {
+          "field_dps": 12,
+          "full_mark": true,
+          "final_damage": 100
+        }
+      },
+      "geometry": {
+        "active_angle_deg": 76.0,
+        "active_range": 9.5,
+        "active_defense_radius": 2.4,
+        "active_mark_radius": 5.5,
+        "ultimate_fence_radius": 6.2,
+        "ultimate_outer_range": 10.5
+      }
+    },
+    "dimensional_blockade": {
+      "awakening_name": "维度终结",
+      "passive": {
+        "name": "平面侵蚀",
+        "base": {
+          "interval": 0.5,
+          "stack_cap": 4,
+          "delay_bonus": 0.04,
+          "damage_per_stack": 23,
+          "extend_seconds": 0.5,
+          "extend_cap": 2
+        },
+        "leap_name": "画卷延展",
+        "leap": {
+          "move_bonus": 0.12,
+          "dash_recovery_bonus": 0.2
+        }
+      },
+      "active": {
+        "name": "空间折痕",
+        "cooldown": 9,
+        "base": {
+          "push": 3,
+          "damage": 80,
+          "collapse_damage": 160,
+          "root_seconds": 0.8,
+          "layers": 2,
+          "duration": 3
+        },
+        "leap_name": "连续对折",
+        "leap": {
+          "delay": 0.8,
+          "damage": 80,
+          "new_layers": 1,
+          "damage_cap": 320
+        }
+      },
+      "ultimate": {
+        "name": "微型二向箔",
+        "base": {
+          "radius": 7,
+          "duration": 7.5,
+          "slow": 0.45,
+          "interval": 0.5,
+          "damage": 20,
+          "final_damage": 280,
+          "execute_normal": 0.15
+        },
+        "leap_name": "绝对零维封锁",
+        "leap": {
+          "elite_boss_bonus": 90,
+          "vulnerability": 0.12,
+          "duration": 5
+        }
+      },
+      "geometry": {
+        "active_wave_width": 4.4,
+        "active_wave_range": 8.5,
+        "active_zone_radius": 2.6
+      }
+    }
+  }
+}

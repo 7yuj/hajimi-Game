@@ -1,0 +1,250 @@
+{
+  "pulse_assault": {
+    "damage": 12.0,
+    "shots_per_second": 7.5,
+    "magazine_size": 24,
+    "reload_seconds": 1.25,
+    "mode_parameters": {
+      "hit_padding": 0.35,
+      "knockback": 2.2,
+      "projectile_speed": 33,
+      "lifetime": 1.15,
+      "chain_radius": 5.5
+    },
+    "milestone_bonuses": [
+      {
+        "fire_rate_bonus": 0.12
+      },
+      {
+        "critical_chain": 0.15
+      },
+      {
+        "magazine_bonus": 4
+      },
+      {
+        "critical_chain": 0.2
+      }
+    ],
+    "recovery_seconds": 0.1
+  },
+  "light_sniper": {
+    "damage": 85.0,
+    "shots_per_second": 1.15,
+    "magazine_size": 4,
+    "reload_seconds": 1.4,
+    "mode_parameters": {
+      "charge_seconds": 0.48,
+      "hit_padding": 0.38,
+      "pierce_count": 3,
+      "projectile_speed": 47,
+      "lifetime": 0.85,
+      "min_charge": 0.45,
+      "charge_floor": 0.6,
+      "knockback": 3.2
+    },
+    "milestone_bonuses": [
+      {
+        "pierce_bonus": 1
+      },
+      {
+        "charge_speed_bonus": 0.12
+      },
+      {
+        "crit_chance_bonus": 0.08
+      },
+      {
+        "pierce_bonus": 2
+      }
+    ],
+    "recovery_seconds": 0.24
+  },
+  "sophon_scatter": {
+    "damage": 11.0,
+    "shots_per_second": 1.8,
+    "magazine_size": 7,
+    "reload_seconds": 1.2,
+    "mode_parameters": {
+      "hit_padding": 0.35,
+      "pellet_count": 7,
+      "spread_degrees": 38,
+      "range": 8,
+      "knockback": 4.5,
+      "projectile_speed": 26,
+      "lifetime": 0.55
+    },
+    "milestone_bonuses": [
+      {
+        "pellet_bonus": 1
+      },
+      {
+        "knockback_bonus": 0.2
+      },
+      {
+        "spread_reduction": 0.12
+      },
+      {
+        "pellet_bonus": 2
+      }
+    ],
+    "recovery_seconds": 0.18
+  },
+  "curvature_laser": {
+    "damage": 5.4,
+    "shots_per_second": 13.0,
+    "magazine_size": 36,
+    "reload_seconds": 1.45,
+    "mode_parameters": {
+      "range": 15,
+      "heat_ramp_seconds": 1.3,
+      "max_heat_damage_bonus": 0.75,
+      "ramp_decay": 1.8
+    },
+    "milestone_bonuses": [
+      {
+        "beam_range_bonus": 2
+      },
+      {
+        "heat_ramp_speed_bonus": 0.18
+      },
+      {
+        "heat_damage_bonus": 0.2
+      },
+      {
+        "heat_damage_bonus": 0.3
+      }
+    ],
+    "recovery_seconds": 0.04
+  },
+  "gravity_collapse": {
+    "damage": 46.0,
+    "shots_per_second": 1.1,
+    "magazine_size": 4,
+    "reload_seconds": 1.65,
+    "pull_radius": 4.0,
+    "mode_parameters": {
+      "contact_radius": 0.75,
+      "pull_dead_zone": 0.25,
+      "projectile_speed": 13,
+      "lifetime": 1.2,
+      "vortex_seconds": 1.05,
+      "tick_interval": 0.35,
+      "tick_ratio": 0.12,
+      "pull_speed": 7.5,
+      "echo_delay": 0.45,
+      "blast_scale": 1.05,
+      "push": 4.5,
+      "range": 8.5
+    },
+    "milestone_bonuses": [
+      {
+        "pull_radius_bonus": 0.5
+      },
+      {
+        "singularity_echo": 0.15
+      },
+      {
+        "pull_radius_bonus": 0.75
+      },
+      {
+        "singularity_echo": 0.2
+      }
+    ],
+    "recovery_seconds": 0.24
+  },
+  "droplet_resonance": {
+    "damage": 23.0,
+    "shots_per_second": 3.0,
+    "magazine_size": 9,
+    "reload_seconds": 1.45,
+    "mode_parameters": {
+      "hit_padding": 0.35,
+      "knockback": 2.2,
+      "bounce_count": 3,
+      "bounce_radius": 5,
+      "bounce_damage_retention": 0.75,
+      "projectile_speed": 32,
+      "lifetime": 1.1,
+      "bounce_lifetime": 1.0
+    },
+    "milestone_bonuses": [
+      {
+        "bounce_bonus": 1
+      },
+      {
+        "bounce_radius_bonus": 0.9
+      },
+      {
+        "bounce_retention_bonus": 0.1
+      },
+      {
+        "bounce_bonus": 2
+      }
+    ],
+    "recovery_seconds": 0.18
+  },
+  "floating_sentry": {
+    "damage": 13.0,
+    "shots_per_second": 3.7,
+    "magazine_size": 14,
+    "reload_seconds": 1.3,
+    "mode_parameters": {
+      "hit_padding": 0.35,
+      "knockback": 2.2,
+      "max_drones": 2,
+      "drone_rate": 2.35,
+      "mark_seconds": 4,
+      "drone_damage_ratio": 0.55,
+      "projectile_speed": 30,
+      "lifetime": 1,
+      "seek_radius": 12.5,
+      "initial_stagger": 0.15
+    },
+    "milestone_bonuses": [
+      {
+        "drone_bonus": 1
+      },
+      {
+        "mark_seconds_bonus": 1
+      },
+      {
+        "drone_rate_bonus": 0.2
+      },
+      {
+        "drone_bonus": 1
+      }
+    ],
+    "recovery_seconds": 0.1
+  },
+  "dimensional_blockade": {
+    "damage": 34.0,
+    "shots_per_second": 1.6,
+    "magazine_size": 6,
+    "reload_seconds": 1.65,
+    "mode_parameters": {
+      "wave_half_depth": 0.55,
+      "wave_width": 3,
+      "range": 9,
+      "trap_seconds": 3,
+      "trap_radius": 2.1,
+      "slow_ratio": 0.3,
+      "projectile_speed": 16,
+      "lifetime": 0.9,
+      "push": 4.2
+    },
+    "milestone_bonuses": [
+      {
+        "wave_width_bonus": 0.7
+      },
+      {
+        "trap_radius_bonus": 0.5
+      },
+      {
+        "trap_seconds_bonus": 1
+      },
+      {
+        "trap_slow_bonus": 0.22
+      }
+    ],
+    "recovery_seconds": 0.24
+  }
+}

@@ -1,7 +1,13 @@
 extends Control
 ## 操作入口只发出请求，存档和战斗仍由 Main 与 GameManager 处理。
 
-signal start_run_requested(seed_value: int, tier: int, weapon_id: String)
+const Balance = preload("res://scripts/systems/balance_config.gd")
+const Rewards = preload("res://scripts/systems/tech_rewards.gd")
+
+signal start_run_requested(seed_value: int, tier: int, weapon_id: String, secondary_weapon_id: String)
+signal unlock_tasks_requested(back: Callable)
+signal claim_weapon_task_requested(task_id: String, back: Callable)
+signal weapon_picker_requested(back: Callable)
 signal enter_node_requested(node_id: String)
 signal accept_quest_requested(quest_id: String)
 signal turn_in_quest_requested(quest_id: String)
@@ -15,6 +21,7 @@ signal replay_requested
 signal tech_research_requested(branch_id: String)
 signal back_to_map_requested
 signal field_guide_requested
+signal leap_choice_selected(slot: String)
 
 const Map := preload("res://scripts/systems/star_map.gd")
 const UI := preload("res://scripts/ui/ui_tokens.gd")
@@ -23,6 +30,11 @@ const Warp := preload("res://scripts/ui/expedition_warp.gd")
 const Card := preload("res://scripts/ui/expedition_card.gd")
 const Chamfer := preload("res://scripts/ui/title_button.gd")
 const GuideCard := preload("res://scripts/ui/field_guide_card.gd")
+const SkillDetailPanel := preload("res://scripts/ui/skill_detail_panel.gd")
+const LeapChoiceOverlay := preload("res://scripts/ui/leap_choice_overlay.gd")
+const DualLoadoutPanel := preload("res://scripts/ui/dual_weapon_loadout_panel.gd")
+const WeaponTasks := preload("res://scripts/ui/weapon_unlock_tasks_panel.gd")
+const FirstClearPicker := preload("res://scripts/ui/first_clear_weapon_picker.gd")
 const Preferences := preload("res://scripts/systems/player_preferences.gd")
 const Graphics := preload("res://scripts/systems/graphics_settings.gd")
 const BOLD := preload("res://assets/fonts/hajimi-ui-bold.otf")
@@ -65,13 +77,17 @@ var _title: Label
 var _body: VBoxContainer
 var _header: VBoxContainer
 var _scroll: ScrollContainer
+var _footer_box: VBoxContainer
 var _warp: Control
 var _reveal: Tween
 var _cards: Array[Button] = []
 var _card_confirm: Button
 var _skip: Button
 var _selected_card := ""
-var _selected_weapon := "pulse_assault"
+var _selected_weapon: String = Balance.unlocks.initial_weapon
+var _secondary_weapon := ""
+var _weapon_picker: Control
+var _leap_overlay: Control
 var _seed_value := 20261205
 var _selected_tier := 0
 var _mode := ""
@@ -102,11 +118,13 @@ func _ready() -> void:
 	_center = CenterContainer.new()
 	_safe.add_child(_center)
 	_panel = PanelContainer.new()
+	if OS.has_feature("mobile"):
+		_panel.add_theme_stylebox_override("panel", _panel_style(20, 12))
 	_center.add_child(_panel)
 	_header = VBoxContainer.new()
-	_header.add_theme_constant_override("separation", 10)
+	_header.add_theme_constant_override("separation", 8 if OS.has_feature("mobile") else 10)
 	_panel.add_child(_header)
-	_title = _label("", 30, UI.TEXT, true)
+	_title = _label("", 26 if OS.has_feature("mobile") else 30, UI.TEXT, true)
 	_header.add_child(_title)
 	_rule(_header)
 	_scroll = ScrollContainer.new()
@@ -118,20 +136,32 @@ func _ready() -> void:
 	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_body.add_theme_constant_override("separation", 11)
 	_scroll.add_child(_body)
+	_footer_box = VBoxContainer.new()
+	_footer_box.add_theme_constant_override("separation", 6 if OS.has_feature("mobile") else 8)
+	_footer_box.visible = false
+	_header.add_child(_footer_box)
 	resized.connect(_layout)
 	_layout()
 
 
+func _panel_style(pad_x: int, pad_y: int) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = Color(0.05490, 0.08627, 0.14902, 0.970)
+	s.border_color = Color(0.36078, 0.90196, 1.00000, 0.300)
+	s.set_border_width_all(1)
+	s.set_corner_radius_all(3)
+	s.content_margin_left = pad_x
+	s.content_margin_right = pad_x
+	s.content_margin_top = pad_y
+	s.content_margin_bottom = pad_y
+	return s
+
+
 func _layout() -> void:
-	var usable := Rect2(Vector2.ZERO, size)
-	if OS.has_feature("mobile"):
-		var window := Rect2(Vector2(DisplayServer.window_get_position()), Vector2(DisplayServer.window_get_size()))
-		var safe := Rect2(DisplayServer.get_display_safe_area()).intersection(window)
-		if safe.has_area() and window.has_area():
-			var scale_to_canvas := size / window.size
-			usable = Rect2((safe.position - window.position) * scale_to_canvas, safe.size * scale_to_canvas)
-	var margin_x := 24
-	var margin_y := 18
+	var usable := InputRouter.get_safe_viewport_rect(size)
+	var mobile := OS.has_feature("mobile")
+	var margin_x := 16 if mobile else 24
+	var margin_y := 10 if mobile else 18
 	_safe.add_theme_constant_override("margin_left", margin_x + ceili(usable.position.x))
 	_safe.add_theme_constant_override("margin_right", margin_x + ceili(size.x - usable.end.x))
 	_safe.add_theme_constant_override("margin_top", margin_y + ceili(usable.position.y))
@@ -141,6 +171,7 @@ func _layout() -> void:
 
 func _screen(mode: String, title: String, extent: Vector2, note: String = "", bottom: bool = false) -> void:
 	visible = true
+	_close_overlays()
 	if is_instance_valid(_warp):
 		_warp.skip()
 	if _reveal != null:
@@ -150,6 +181,12 @@ func _screen(mode: String, title: String, extent: Vector2, note: String = "", bo
 	for child in _body.get_children():
 		_body.remove_child(child)
 		child.queue_free()
+	if is_instance_valid(_footer_box):
+		for child in _footer_box.get_children():
+			_footer_box.remove_child(child)
+			child.queue_free()
+		_footer_box.visible = false
+	_body.add_theme_constant_override("separation", 11)
 	_requested_focus = null
 	_mode = mode
 	_return_action = Callable()
@@ -197,11 +234,18 @@ func _stretch(parent: Container) -> void:
 	parent.add_child(spacer)
 
 
+func _footer_row(gap: int = 12, with_rule: bool = true) -> HBoxContainer:
+	_footer_box.visible = true
+	if with_rule:
+		_rule(_footer_box)
+	return _row(_footer_box, gap)
+
+
 func _button(parent: Container, value: String, action: Callable, width: float = 140, danger := false) -> Button:
 	var button := Chamfer.new()
 	button.text = value
 	button.danger = danger
-	button.custom_minimum_size = Vector2(width, UI.TOUCH_TARGET if OS.has_feature("mobile") else 44.0)
+	button.custom_minimum_size = Vector2(width, UI.MODAL_TOUCH_HEIGHT if OS.has_feature("mobile") else 44.0)
 	button.pressed.connect(action)
 	parent.add_child(button)
 	return button
@@ -210,9 +254,10 @@ func _button(parent: Container, value: String, action: Callable, width: float = 
 func _block(parent: Container, width: float = 0.0) -> VBoxContainer:
 	var frame := PanelContainer.new()
 	frame.custom_minimum_size.x = width
+	frame.add_theme_stylebox_override("panel", _panel_style(14, 10))
 	parent.add_child(frame)
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 7)
+	column.add_theme_constant_override("separation", 6)
 	frame.add_child(column)
 	return column
 
@@ -226,38 +271,90 @@ func _restore_focus(target: WeakRef) -> void:
 	if target == null:
 		return
 	var button := target.get_ref() as Control
-	if not is_instance_valid(_warp) and is_instance_valid(button) and button.is_inside_tree() and button.is_visible_in_tree():
+	if not is_instance_valid(_warp) and not is_instance_valid(_weapon_picker) and not is_instance_valid(_leap_overlay) and _panel.focus_behavior_recursive != Control.FOCUS_BEHAVIOR_DISABLED and is_instance_valid(button) and button.is_inside_tree() and button.is_visible_in_tree():
 		button.grab_focus()
 
 
+func _unlock_tasks_badge_count() -> int:
+	if not is_instance_valid(SaveManager) or not SaveManager.has_method("weapon_unlock_snapshot"):
+		return 0
+	var snap: Dictionary = SaveManager.weapon_unlock_snapshot()
+	var owned: Array = snap.get("owned_weapons", [])
+	if owned.size() >= Balance.BRANCHES.size():
+		return 0
+	var count := maxi(int(snap.get("pending_weapon_picks", 0)), 0)
+	if bool(snap.get("first_clear_completed", false)):
+		for row in snap.get("tasks", []):
+			if bool(row.get("completed", false)) and not bool(row.get("claimed", false)):
+				count += 1
+	return count
+
+
+func _make_unlock_tasks_button(parent: Container, back: Callable, base_width: float) -> Button:
+	var badge := _unlock_tasks_badge_count()
+	var label := "解锁任务 · 可领%d" % badge if badge > 0 else "解锁任务"
+	var width := maxf(base_width, 152.0) if badge > 0 else base_width
+	var btn := _button(parent, label, func(): unlock_tasks_requested.emit(back), width)
+	btn.name = "OpenWeaponTasks"
+	if badge > 0 and btn is Chamfer:
+		var c := btn as Chamfer
+		c.accent = UI.GOLD
+		c.highlighted = true
+		c.add_theme_color_override("font_color", UI.GOLD.lerp(Color.WHITE, 0.25))
+	return btn
+
+
+func _set_panel_interaction_locked(locked: bool) -> void:
+	if not is_instance_valid(_panel):
+		return
+	if locked:
+		_panel.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+		_panel.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
+	elif not is_instance_valid(_warp) and not is_instance_valid(_weapon_picker) and not is_instance_valid(_leap_overlay):
+		_panel.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
+		_panel.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_INHERITED
+
+
+func _close_overlays() -> void:
+	close_weapon_picker()
+	if is_instance_valid(_leap_overlay):
+		if _leap_overlay.get_parent() != null:
+			_leap_overlay.get_parent().remove_child(_leap_overlay)
+		_leap_overlay.queue_free()
+		_leap_overlay = null
+	_set_panel_interaction_locked(false)
+
+
 func show_prep_screen(choices: Array[Dictionary], meta: Dictionary, content: Resource, seed_value: int = 20261205, note: String = "") -> void:
-	_screen("prep", "开局整备", Vector2(995, 535), note)
+	var mobile := OS.has_feature("mobile")
+	_screen("prep", "开局整备", Vector2(1280, 696) if mobile else Vector2(1180, 684), note)
+	_body.add_theme_constant_override("separation", 5 if mobile else 6)
 	if _seed_value != seed_value:
 		_selected_tier = 0
 	_seed_value = seed_value
-	_body.add_child(_label("选择初始武器", 18, UI.CYAN, true))
-	var weapons := GridContainer.new()
-	weapons.name = "WeaponGrid"
-	weapons.columns = 4
-	_body.add_child(weapons)
-	var selected: Button
-	for definition in content.weapons:
-		var button := Button.new()
-		var id: String = definition.id
-		button.custom_minimum_size = Vector2(180, UI.TOUCH_TARGET if OS.has_feature("mobile") else 54.0)
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.toggle_mode = true
-		button.button_pressed = id == _selected_weapon
-		button.text = "%s\n伤害 %.0f  ·  弹匣 %d" % [definition.display_name, definition.damage, definition.magazine_size]
-		button.pressed.connect(func():
-			_selected_weapon = id
-			show_prep_screen(choices, meta, content, _seed_value, note)
-		)
-		weapons.add_child(button)
-		if id == _selected_weapon:
-			selected = button
+	var back := func(): show_prep_screen(choices, SaveManager.meta_data, content, _seed_value, "")
+	var loadout := DualLoadoutPanel.new()
+	loadout.name = "DualWeaponLoadoutPanel"
+	_body.add_child(loadout)
+	loadout.configure({
+		"owned_weapons": meta.owned_weapons,
+		"primary_weapon_id": _selected_weapon,
+		"secondary_weapon_id": _secondary_weapon,
+		"pending_weapon_picks": meta.pending_weapon_picks,
+		"show_footer_actions": false,
+		"embedded": true,
+	})
+	var draft := loadout.get_loadout()
+	_selected_weapon = draft.primary_weapon_id
+	_secondary_weapon = draft.secondary_weapon_id
+	loadout.loadout_changed.connect(func(primary_id: String, secondary_id: String):
+		_selected_weapon = primary_id
+		_secondary_weapon = secondary_id)
+	loadout.unlock_tasks_requested.connect(func(): unlock_tasks_requested.emit(back))
+	loadout.weapon_picker_requested.connect(func(): weapon_picker_requested.emit(back))
+	loadout.skill_detail_requested.connect(func(id: String): show_skill_details(id, back))
 
-	_body.add_child(_label("选择第 I 章星图品质", 18, UI.CYAN, true))
+	_body.add_child(_label("选择第 I 章星图品质    ·    文明威胁 Lv.%d" % Balance.threat_level(meta["tech_spent"]), 16, UI.CYAN, true))
 	var tiers := _row(_body)
 	var group := ButtonGroup.new()
 	for choice in choices:
@@ -266,20 +363,24 @@ func show_prep_screen(choices: Array[Dictionary], meta: Dictionary, content: Res
 		option.toggle_mode = true
 		option.button_group = group
 		option.button_pressed = tier == _selected_tier
-		option.custom_minimum_size.y = UI.TOUCH_TARGET if OS.has_feature("mobile") else 54.0
+		option.custom_minimum_size.y = UI.MODAL_TOUCH_HEIGHT if OS.has_feature("mobile") else 42.0
 		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		option.text = _tier_description(choice)
 		option.pressed.connect(func(): _selected_tier = tier)
 		tiers.add_child(option)
-	_rule(_body)
-	var actions := _row(_body)
+	var actions := _footer_row(10 if mobile else 12, true)
 	_return_action = func(): return_title_requested.emit()
 	var home := _button(actions, "返回主菜单", _return_action, 145)
 	home.name = "PrepHome"
 	var tech := _button(actions, "科技树 · 可用 %d 点" % int(meta.get("tech_points", 0)), func(): tech_research_requested.emit(_selected_weapon), 184)
 	tech.name = "OpenResearch"
+	var skill_btn := _button(actions, "技能详情", func():
+		var id: String = _secondary_weapon if loadout.get_loadout().editing_slot == "secondary" and not _secondary_weapon.is_empty() else _selected_weapon
+		show_skill_details(id, back), 106)
+	skill_btn.name = "OpenSkillDetail"
 	var guide := _button(actions, "战场说明", func(): field_guide_requested.emit(), 126)
 	guide.name = "OpenFieldGuide"
+	_make_unlock_tasks_button(actions, back, 106)
 	_stretch(actions)
 	var launch := _button(actions, "确认出发", func():
 		if not Preferences.field_guide_seen and (DisplayServer.get_name() != "headless" or allow_headless_first_run_guide):
@@ -288,19 +389,26 @@ func show_prep_screen(choices: Array[Dictionary], meta: Dictionary, content: Res
 				var save_err := Preferences.save()
 				if save_err != OK:
 					push_warning("Unable to save field guide preference: %s" % error_string(save_err))
-				start_run_requested.emit(_seed_value, _selected_tier, _selected_weapon)
-			, true, func(): show_prep_screen(choices, meta, content, _seed_value, note))
+				start_run_requested.emit(_seed_value, _selected_tier, _selected_weapon, _secondary_weapon)
+			, true, back)
 		else:
-			start_run_requested.emit(_seed_value, _selected_tier, _selected_weapon)
+			start_run_requested.emit(_seed_value, _selected_tier, _selected_weapon, _secondary_weapon)
 	, 170)
 	launch.name = "ConfirmDeparture"
-	if selected != null:
-		_grab(selected)
+	if launch is Chamfer:
+		var lc := launch as Chamfer
+		lc.accent = UI.CYAN
+		lc.highlighted = true
+		lc.add_theme_color_override("font_color", Color.WHITE)
+	var focus := loadout.get_weapon_button(_selected_weapon)
+	_grab(focus if focus != null else launch)
 
 
 func show_field_guide(on_continue: Callable, is_first_time: bool = false, on_back: Callable = Callable()) -> void:
+	var mobile := OS.has_feature("mobile")
 	var heading := "战场信号与机关说明"
-	_screen("guide", heading, Vector2(1224, 672))
+	_screen("guide", heading, Vector2(1320, 694) if mobile else Vector2(1224, 672))
+	_body.add_theme_constant_override("separation", 7 if mobile else 9)
 	_panel.self_modulate = Color(1.0, 1.0, 1.0, 1.0)
 
 	# 顶栏副标题与色标语义胶囊
@@ -377,8 +485,7 @@ func show_field_guide(on_continue: Callable, is_first_time: bool = false, on_bac
 		]
 	)
 
-	_rule(_body)
-	var actions := _row(_body)
+	var actions := _footer_row(12, true)
 	if is_first_time:
 		var back_cb := on_back if on_back.is_valid() else on_continue
 		_return_action = back_cb
@@ -403,12 +510,14 @@ func show_field_guide(on_continue: Callable, is_first_time: bool = false, on_bac
 func show_star_map(run: Dictionary, weapon_label: String, weapon_display_name: String = "", note: String = "") -> void:
 	var map: Dictionary = run["maps"].back()
 	var chapter := int(map["chapter"])
-	_screen("map", "星图导航 · 第 %s 章" % ROMAN[chapter - 1], Vector2(1180, 616), note)
+	var mobile := OS.has_feature("mobile")
+	_screen("map", "星图导航 · 第 %s 章" % ROMAN[chapter - 1], Vector2(1240, 676) if mobile else Vector2(1180, 646), note)
+	_body.add_theme_constant_override("separation", 8 if mobile else 10)
 	var tier: int = map["tier"]
 	var stats := _row(_body)
 	var region := _label(String(map.get("region_name", "")), 23, UI.CYAN, true)
 	stats.add_child(region)
-	stats.add_child(_label("%s品星图" % map["tier_name"], 15, TIER_COLORS[tier], true))
+	stats.add_child(_label("%s品星图  ·  威胁 Lv.%d" % [map["tier_name"], run["threat_level"]], 15, TIER_COLORS[tier], true))
 	_stretch(stats)
 	stats.add_child(_label("%s  %s   ·   有效清关 %d   ·   科技点 %d" % [
 		weapon_display_name, weapon_label, run.get("effective_clears", 0), run.get("earned_tech_points", 0)
@@ -416,9 +525,10 @@ func show_star_map(run: Dictionary, weapon_label: String, weapon_display_name: S
 
 	var active_tasks := _task_summary(run, map)
 	var chart := Chart.new()
-	var row := _row(_body, 15)
+	var row := _row(_body, 14)
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	row.add_child(chart)
-	var info := _block(row, 285)
+	var info := _block(row, 316 if mobile else 296)
 	info.add_child(_label("航路详情", 18, UI.CYAN, true))
 	var node_title := _label("", 22, UI.TEXT, true)
 	info.add_child(node_title)
@@ -452,12 +562,16 @@ func show_star_map(run: Dictionary, weapon_label: String, weapon_display_name: S
 	update_detail.call(focus)
 	chart.select(focus, true)
 
-	var actions := _row(_body)
+	var actions := _footer_row(10 if mobile else 12, true)
 	_button(actions, "返回主菜单", func(): return_title_requested.emit(), 145)
 	var research := _button(actions, "科技树", func(): tech_research_requested.emit(String(run["weapon_id"])), 112)
 	research.name = "OpenResearch"
+	var map_skills := _button(actions, "技能详情", func():
+		show_skill_details(String(run["weapon_id"]), func(): show_star_map(run, weapon_label, weapon_display_name, note), run.get("skills", {}).get("leaps", []), String(run.get("secondary_weapon_id", ""))), 120)
+	map_skills.name = "OpenSkillDetail"
 	var map_guide := _button(actions, "战场说明", func(): field_guide_requested.emit(), 126)
 	map_guide.name = "OpenFieldGuide"
+	_make_unlock_tasks_button(actions, func(): show_star_map(run, weapon_label, weapon_display_name, note), 112)
 	_stretch(actions)
 	var retreat := _button(actions, "提前返航", show_retreat_confirmation, 155)
 	retreat.name = "RequestRetreat"
@@ -533,7 +647,10 @@ func show_quest_receipt(samples: int, points: int, gold: bool) -> void:
 	_screen("quest_receipt", "曲率样本已入库", Vector2(720, 268), "", true)
 	_body.add_child(_label("已交付 %d 份曲率样本" % samples, 19, UI.CYAN, true))
 	var progress := _progress(_body, samples, 0)
-	var reward := _label("+%d 科技点%s" % [points, "   ·   金卡奖励" if gold else ""], 23, UI.GOLD if gold else UI.MINT, true)
+	var receipt := "获得金卡奖励" if gold else "支线已完成"
+	if points > 0:
+		receipt += "   ·   +%d 科技点" % points
+	var reward := _label(receipt, 23, UI.GOLD if gold else UI.MINT, true)
 	reward.modulate.a = 0
 	_body.add_child(reward)
 	var tween := reward.create_tween()
@@ -552,6 +669,90 @@ func _progress(parent: Container, maximum: int, current: int) -> ProgressBar:
 	progress.custom_minimum_size.y = 10
 	parent.add_child(progress)
 	return progress
+
+
+func show_skill_details(weapon_id: String, on_close: Callable, leaped_slots: Array = [], secondary_weapon_id: String = "") -> void:
+	_screen("skill_detail", "武器技能详情", Vector2(1180, 668))
+	var panel := SkillDetailPanel.new()
+	panel.name = "SkillDetailPanel"
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var has_secondary := not secondary_weapon_id.is_empty() and secondary_weapon_id != weapon_id
+	if has_secondary:
+		var tabs := _row(_body, 10)
+		tabs.name = "SkillDetailSlotTabs"
+		var p_btn := Chamfer.new()
+		p_btn.name = "SkillDetailPrimaryTab"
+		p_btn.toggle_mode = true
+		p_btn.text = "主槽 · %s" % SkillDetailPanel.Catalog.weapon_display_name(weapon_id)
+		p_btn.accent = UI.CYAN
+		p_btn.custom_minimum_size = Vector2(210.0, 36.0)
+		var s_btn := Chamfer.new()
+		s_btn.name = "SkillDetailSecondaryTab"
+		s_btn.toggle_mode = true
+		s_btn.text = "副槽 · %s" % SkillDetailPanel.Catalog.weapon_display_name(secondary_weapon_id)
+		s_btn.accent = UI.MINT
+		s_btn.custom_minimum_size = Vector2(210.0, 36.0)
+		var sync_tabs := func(active_id: String):
+			var is_p := active_id == weapon_id
+			p_btn.set_pressed_no_signal(is_p)
+			p_btn.highlighted = is_p
+			p_btn.add_theme_color_override("font_color", Color.WHITE if is_p else UI.SECONDARY)
+			s_btn.set_pressed_no_signal(not is_p)
+			s_btn.highlighted = not is_p
+			s_btn.add_theme_color_override("font_color", Color.WHITE if not is_p else UI.SECONDARY)
+			panel.configure(active_id, leaped_slots, true, true)
+		p_btn.pressed.connect(func(): sync_tabs.call(weapon_id))
+		s_btn.pressed.connect(func(): sync_tabs.call(secondary_weapon_id))
+		tabs.add_child(p_btn)
+		tabs.add_child(s_btn)
+		tabs.add_child(_label("本局跃升槽位已同步作用于主副双槽", 13, UI.SECONDARY))
+		_body.add_child(panel)
+		sync_tabs.call(weapon_id)
+	else:
+		_body.add_child(panel)
+		panel.configure(weapon_id, leaped_slots, true, true)
+	panel.close_requested.connect(func():
+		if on_close.is_valid():
+			on_close.call()
+	)
+	_return_action = on_close
+	var close_btn := panel.get_close_button()
+	if close_btn != null:
+		_grab(close_btn)
+	_modal_in(8.0)
+
+
+func show_leap_choices(weapon_id: String, available_slots: Array, chapter: int = 1, on_selected: Callable = Callable(), allow_cancel: bool = false, secondary_weapon_id: String = "", error_note: String = "") -> Control:
+	if is_instance_valid(_leap_overlay):
+		if _leap_overlay.get_parent() != null:
+			_leap_overlay.get_parent().remove_child(_leap_overlay)
+		_leap_overlay.queue_free()
+		_leap_overlay = null
+	var overlay := LeapChoiceOverlay.new()
+	overlay.name = "LeapChoiceOverlay"
+	_leap_overlay = overlay
+	add_child(overlay)
+	_set_panel_interaction_locked(true)
+	overlay.show_offer(weapon_id, available_slots, chapter, allow_cancel, secondary_weapon_id, error_note)
+	overlay.leap_selected.connect(func(slot: String):
+		if _leap_overlay == overlay:
+			_leap_overlay = null
+		if is_instance_valid(overlay):
+			overlay.queue_free()
+		_set_panel_interaction_locked(false)
+		leap_choice_selected.emit(slot)
+		if on_selected.is_valid():
+			on_selected.call(slot)
+	)
+	overlay.cancelled.connect(func():
+		if _leap_overlay == overlay:
+			_leap_overlay = null
+		if is_instance_valid(overlay):
+			overlay.queue_free()
+		_set_panel_interaction_locked(false)
+	)
+	return overlay
 
 
 func show_boss_warning(pending: Array[String], on_confirm: Callable, on_abandon: Callable = Callable()) -> void:
@@ -674,16 +875,18 @@ func show_chapter_transition(options: Array[int], chapter: int, note: String = "
 	_screen("chapter", "第 %s 章 · 航段已清理" % ROMAN[chapter - 1], Vector2(955, 445), note)
 	_body.add_child(_label("选择下一章的星图品质", 22, UI.CYAN, true))
 	var current: Dictionary = GameManager.get_run_state()["maps"].back()
-	_body.add_child(_label("保持当前品质，或在已解锁的范围内提高一档。", 15, UI.SECONDARY))
+	_body.add_child(_label("本章已获 %d 科技点。可保持品质或提高一档。" % Rewards.chapter_points(current["tier"]), 15, UI.SECONDARY))
 	var row := _row(_body)
 	var first: Button
 	for tier in range(TIER_NAMES.size()):
 		var profile = GameManager.content.map_qualities[tier]
 		var allowed := tier in options
-		var value := "%s品星图\n怪强 %d%%  ·  奖励 %d%%\n机关 %d  ·  词缀 %d" % [
-			TIER_NAMES[tier], profile.enemy_strength_percent, profile.reward_percent,
+		var value := "%s品星图\n生命 %d%%  ·  过章 +%d 点\n机关 %d  ·  词缀 %d" % [
+			TIER_NAMES[tier], profile.enemy_strength_percent, Rewards.chapter_points(tier),
 			profile.simultaneous_hazards, profile.elite_affix_count
 		]
+		if allowed and chapter == Map.ELITE_COUNTS.size() - 1:
+			value += "\n全通另 +%d 点" % Rewards.completion_points([current, {"tier": tier}])
 		if not allowed:
 			value += "\n未开放"
 		elif tier == int(current.get("tier", 0)):
@@ -723,7 +926,8 @@ func show_retreat_confirmation() -> void:
 
 
 func show_settlement(kind: String, summary: Dictionary) -> void:
-	_screen("result", kind, Vector2(960, 445 if OS.has_feature("mobile") else 405))
+	var mobile := OS.has_feature("mobile")
+	_screen("result", kind, Vector2(1060, 468) if mobile else Vector2(980, 415))
 	var row := _row(_body)
 	var cells := [
 		["远征用时", summary["time"]], ["本章推进", summary["progress"]],
@@ -735,7 +939,7 @@ func show_settlement(kind: String, summary: Dictionary) -> void:
 		var box := _block(row, 190)
 		(box.get_parent() as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		box.add_child(_label(data[0], 15, UI.SECONDARY))
-		var value := _label(data[1], 31 if index == 2 else 22, UI.AMBER if index == 2 else UI.TEXT, true, true)
+		var value := _label(data[1], 31 if index == 2 else (19 if index == 1 else 22), UI.AMBER if index == 2 else UI.TEXT, true, true)
 		box.add_child(value)
 		box.get_parent().modulate.a = 0.0
 		var tween := value.create_tween()
@@ -747,13 +951,56 @@ func show_settlement(kind: String, summary: Dictionary) -> void:
 		var count_up := points.create_tween()
 		count_up.tween_method(func(v: float): points.text = str(roundi(v)), 0.0, float(summary["points"]), 0.40).set_delay(0.30)
 	_body.add_child(_label("%s  ·  累计有效清关 %d" % [summary["weapon"], summary["clears"]], 16, UI.SECONDARY))
-	_rule(_body)
-	var actions := _row(_body)
+	var actions := _footer_row(12, true)
 	_button(actions, "再来一局", func(): replay_requested.emit(), 154)
+	_make_unlock_tasks_button(actions, func(): show_settlement(kind, summary), 125)
 	_stretch(actions)
 	var home := _button(actions, "返回主菜单", func(): return_title_requested.emit(), 182)
 	home.name = "SettlementHome"
 	_grab(home)
+
+
+func show_weapon_tasks(snapshot: Dictionary, back: Callable, note: String = "") -> void:
+	_screen("weapon_tasks", "永久武器解锁", Vector2(1180, 680), note)
+	var panel := WeaponTasks.new()
+	panel.name = "WeaponUnlockTasksPanel"
+	_body.add_child(panel)
+	var embedded_snap := snapshot.duplicate(true)
+	embedded_snap["embedded"] = true
+	panel.configure(embedded_snap)
+	panel.claim_task_requested.connect(func(id: String): claim_weapon_task_requested.emit(id, back))
+	panel.open_weapon_picker_requested.connect(func():
+		weapon_picker_requested.emit(func(): show_weapon_tasks(SaveManager.weapon_unlock_snapshot(), back)))
+	panel.close_requested.connect(back)
+	_return_action = back
+	var focus_btn := panel.get_preferred_focus_button()
+	if focus_btn != null:
+		_grab(focus_btn)
+
+
+func show_weapon_picker(unowned: Array, first: bool, note: String = "") -> Control:
+	close_weapon_picker()
+	_weapon_picker = FirstClearPicker.new()
+	_weapon_picker.name = "FirstClearWeaponPicker"
+	add_child(_weapon_picker)
+	_set_panel_interaction_locked(true)
+	var options := {
+		"mode": "first_clear" if first else "task_reward",
+		"unowned_weapons": unowned,
+		"recommended_weapons": Balance.unlocks.recommended_weapons,
+	}
+	if not note.is_empty():
+		options.subtitle = note
+	_weapon_picker.show_picker(options)
+	return _weapon_picker
+
+
+func close_weapon_picker() -> void:
+	if is_instance_valid(_weapon_picker):
+		remove_child(_weapon_picker)
+		_weapon_picker.queue_free()
+		_weapon_picker = null
+	_set_panel_interaction_locked(false)
 
 
 func show_settlement_error(won: bool, error: String, retreat: bool = false) -> void:
@@ -808,14 +1055,18 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if visible and is_instance_valid(_weapon_picker) and _weapon_picker.visible and event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		_weapon_picker.defer_selection()
+		return
 	if visible and _return_action.is_valid() and event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		_return_action.call()
 
 
 func _tier_description(choice: Dictionary) -> String:
-	return "%s品星图   ·   机关 %d\n怪强 %d%%   奖励 %d%%" % [
-		choice["tier_name"], choice["simultaneous_hazards"], choice["enemy_strength_percent"], choice["reward_percent"]
+	return "%s品星图   ·   机关 %d\n生命 %d%%   过章 +%d 点" % [
+		choice["tier_name"], choice["simultaneous_hazards"], choice["enemy_strength_percent"], Rewards.chapter_points(choice["tier"])
 	]
 
 

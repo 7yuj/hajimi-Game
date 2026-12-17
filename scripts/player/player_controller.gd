@@ -1,4 +1,6 @@
 extends CharacterBody3D
+
+const Balance = preload("res://scripts/systems/balance_config.gd")
 ## 3D 俯视角玩家控制器：高响应移动、冲刺无敌帧与取消后摇、双端瞄准与护盾回充。
 
 signal health_changed(hp: float, max_hp: float, shield: float, max_shield: float)
@@ -8,19 +10,19 @@ signal player_died
 const WeaponScript := preload("res://scripts/weapons/weapon_controller.gd")
 const ModelLoader := preload("res://scripts/systems/model_loader.gd")
 
-var max_hp: float = 100.0
-var hp: float = 100.0
-var max_shield: float = 35.0
-var shield: float = 35.0
-var base_move_speed: float = 8.2
+var max_hp: float = Balance.units.player.hp
+var hp: float = Balance.units.player.hp
+var max_shield: float = Balance.units.player.shield
+var shield: float = Balance.units.player.shield
+var base_move_speed: float = Balance.units.player.speed
 var arena_half: float = 13.0
 
 var max_dash_charges: int = 1
 var dash_charges: int = 1
-var dash_cooldown: float = 0.85
+var dash_cooldown: float = Balance.units.player.dash_cd
 var dash_recharge_timer: float = 0.0
-var dash_duration: float = 0.18
-var dash_speed: float = 22.0
+var dash_duration: float = Balance.units.player.dash_duration
+var dash_speed: float = Balance.units.player.dash_speed
 var dash_timer: float = 0.0
 var dash_dir: Vector3 = Vector3.FORWARD
 var is_dashing: bool = false
@@ -46,7 +48,9 @@ var shield_on_kill_ratio: float = 0.0
 var aim_direction: Vector3 = Vector3.FORWARD
 var camera: Camera3D = null
 var arena: Node = null
+var skills
 var weapon: Node3D = null
+var _suppress_mouse_trigger := false
 
 var _visual_pivot: Node3D
 var _body_mesh: MeshInstance3D
@@ -58,6 +62,7 @@ var _dash_trail: CPUParticles3D = null
 var _reload_ring: MeshInstance3D = null
 var _reload_ring_mat: StandardMaterial3D = null
 var _reload_segment_nodes: Array[MeshInstance3D] = []
+var _reload_segment_count: int = 2
 var _hit_flash_timer: float = 0.0
 
 
@@ -66,8 +71,48 @@ func _ready() -> void:
 	weapon = WeaponScript.new()
 	weapon.name = "WeaponController"
 	add_child(weapon)
+	weapon.visual.attach(_visual_pivot)
 	weapon.ammo_changed.connect(_on_weapon_ammo_changed)
 	_dash_trail = VfxManager.create_dash_trail(self, VfxManager.COL_CYAN) as CPUParticles3D
+
+
+func add_weapon_slot(mods: Dictionary) -> Node3D:
+	var slot := WeaponScript.new()
+	slot.name = "SecondaryWeaponController"
+	add_child(slot)
+	slot.visual.attach(_visual_pivot)
+	slot.configure(mods, arena)
+	return slot
+
+
+func select_weapon_slot(slot: Node3D) -> void:
+	if weapon != slot and weapon.ammo_changed.is_connected(_on_weapon_ammo_changed):
+		weapon.ammo_changed.disconnect(_on_weapon_ammo_changed)
+	weapon = slot
+	if not weapon.ammo_changed.is_connected(_on_weapon_ammo_changed):
+		weapon.ammo_changed.connect(_on_weapon_ammo_changed)
+	_rebuild_reload_segments(weapon.reload_ring_segments)
+	_on_weapon_ammo_changed(weapon.current_ammo, weapon.max_ammo, weapon.is_reloading,
+		weapon.reload_elapsed / maxf(weapon.reload_duration, 0.05))
+
+
+func suppress_swap_click_fire() -> void:
+	_suppress_mouse_trigger = Input.is_action_pressed(&"shoot")
+
+
+func _combat_trigger() -> bool:
+	if _suppress_mouse_trigger:
+		if Input.is_action_pressed(&"shoot"):
+			return InputRouter.touch_shooting
+		_suppress_mouse_trigger = false
+	return InputRouter.is_shooting()
+
+
+func _skill_for(id: String):
+	var loadout = arena.get("loadout") if is_instance_valid(arena) else null
+	if loadout != null:
+		return loadout.runtime_for(id)
+	return skills if skills != null and skills.id == id else null
 
 
 func _build_visuals() -> void:
@@ -88,6 +133,7 @@ func _build_visuals() -> void:
 
 	_reload_ring = MeshInstance3D.new()
 	_reload_ring.name = "ReloadProgressRing"
+	_reload_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_reload_ring.set_meta(&"vfx_ignore", true)
 	var rtorus := TorusMesh.new()
 	rtorus.inner_radius = 0.68
@@ -135,14 +181,14 @@ func _build_visuals() -> void:
 func apply_run_modifiers(mods: Dictionary, arena_node: Node, cam: Camera3D) -> void:
 	arena = arena_node
 	camera = cam
-	max_hp = 100.0 + float(mods.get("bonus_hp", 0.0))
+	max_hp = Balance.units.player.hp + float(mods.get("bonus_hp", 0.0))
 	hp = max_hp
-	max_shield = 35.0 + float(mods.get("bonus_shield", 0.0))
+	max_shield = Balance.units.player.shield + float(mods.get("bonus_shield", 0.0))
 	shield = max_shield
-	base_move_speed = 8.2 * (1.0 + float(mods.get("move_speed_percent", 0.0)) / 100.0)
+	base_move_speed = Balance.units.player.speed * (1.0 + float(mods.get("move_speed_percent", 0.0)) / 100.0)
 	max_dash_charges = 2 if bool(mods.get("has_double_dash", false)) else 1
 	dash_charges = max_dash_charges
-	dash_cooldown = 0.85 * (1.0 - float(mods.get("dash_cdr", 0.0)))
+	dash_cooldown = Balance.units.player.dash_cd * (1.0 - float(mods.get("dash_cdr", 0.0)))
 	has_emergency_shield = bool(mods.get("has_emergency_shield", false))
 	has_hazard_resistance = bool(mods.get("has_hazard_resistance", false))
 	has_shield_recovery = bool(mods.get("has_shield_recovery", false))
@@ -178,29 +224,37 @@ func set_combat_locked(locked: bool) -> void:
 func _rebuild_reload_segments(segment_count: int) -> void:
 	if _reload_ring == null:
 		return
-	for seg in _reload_segment_nodes:
-		if is_instance_valid(seg):
-			seg.queue_free()
-	_reload_segment_nodes.clear()
 	var count := clampi(segment_count, 2, 5)
-	for i in count:
-		var ang := TAU * float(i) / float(count)
-		var tick := MeshInstance3D.new()
-		tick.name = "ReloadSeg_%d" % i
-		tick.set_meta(&"vfx_ignore", true)
+	_reload_segment_count = count
+	if _reload_segment_nodes.is_empty():
 		var box := BoxMesh.new()
 		box.size = Vector3(0.08, 0.045, 0.20)
-		tick.mesh = box
-		var tmat := StandardMaterial3D.new()
-		tmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		tmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		tmat.albedo_color = Color(VfxManager.COL_SNIPER_CORE.r, VfxManager.COL_SNIPER_CORE.g, VfxManager.COL_SNIPER_CORE.b, 0.85)
-		tick.material_override = tmat
-		var dir := Vector3(sin(ang), 0.0, cos(ang))
-		tick.position = dir * 0.73 + Vector3(0.0, 0.02, 0.0)
-		tick.rotation.y = ang
-		_reload_ring.add_child(tick)
-		_reload_segment_nodes.append(tick)
+		for i in 5:
+			var tick := MeshInstance3D.new()
+			tick.name = "ReloadSeg_%d" % i
+			tick.set_meta(&"vfx_ignore", true)
+			tick.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			tick.mesh = box
+			var tmat := StandardMaterial3D.new()
+			tmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			tmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			tmat.albedo_color = Color(VfxManager.COL_SNIPER_CORE.r, VfxManager.COL_SNIPER_CORE.g, VfxManager.COL_SNIPER_CORE.b, 0.85)
+			tick.material_override = tmat
+			tick.visible = false
+			_reload_ring.add_child(tick)
+			_reload_segment_nodes.append(tick)
+	for i in _reload_segment_nodes.size():
+		var tick: MeshInstance3D = _reload_segment_nodes[i]
+		if not is_instance_valid(tick):
+			continue
+		if i < count:
+			var ang := TAU * float(i) / float(count)
+			var dir := Vector3(sin(ang), 0.0, cos(ang))
+			tick.position = dir * 0.73 + Vector3(0.0, 0.02, 0.0)
+			tick.rotation.y = ang
+			tick.visible = true
+		else:
+			tick.visible = false
 
 
 func is_invulnerable() -> bool:
@@ -223,7 +277,8 @@ func _physics_process(delta: float) -> void:
 		_hit_flash_timer = maxf(_hit_flash_timer - delta, 0.0)
 
 	if dash_charges < max_dash_charges:
-		dash_recharge_timer += delta
+		var zone = _skill_for("dimensional_blockade")
+		dash_recharge_timer += delta * (1.0 + zone.pl.dash_recovery_bonus if zone != null and zone.in_zone else 1.0)
 		if dash_recharge_timer >= dash_cooldown:
 			dash_recharge_timer = 0.0
 			dash_charges += 1
@@ -250,13 +305,16 @@ func _physics_process(delta: float) -> void:
 			is_dashing = false
 	else:
 		var speed_scale := 1.35 if wave_boost_timer > 0.0 else 1.0
-		if has_survival_instinct and hp < max_hp * 0.40:
-			speed_scale *= 1.15
+		if has_survival_instinct and hp < max_hp * Balance.units.player.survival_limit:
+			speed_scale *= Balance.units.player.survival_speed
 		if weapon != null and weapon.post_fire_recovery > 0.0:
 			speed_scale *= 0.65
+		var zone = _skill_for("dimensional_blockade")
+		if zone != null and zone.in_zone:
+			speed_scale *= 1.0 + zone.pl.move_bonus
 		velocity = move_3d * base_move_speed * speed_scale
 		if weapon != null:
-			weapon.update_trigger(InputRouter.is_shooting(), aim_direction, delta)
+			weapon.update_trigger(_combat_trigger(), aim_direction, delta)
 
 	move_and_slide()
 	global_position.x = clampf(global_position.x, -arena_half, arena_half)
@@ -285,8 +343,8 @@ func _on_weapon_ammo_changed(_current: int, _max_ammo: int, is_reloading: bool, 
 		if _reload_ring_mat != null:
 			var col := VfxManager.COL_CYAN.lerp(VfxManager.COL_SNIPER_CORE, reload_progress * 0.55)
 			_reload_ring_mat.albedo_color = Color(col.r, col.g, col.b, lerpf(0.45, 0.80, reload_progress))
-		var seg_count := maxi(_reload_segment_nodes.size(), 1)
-		for i in _reload_segment_nodes.size():
+		var seg_count := maxi(_reload_segment_count, 1)
+		for i in mini(seg_count, _reload_segment_nodes.size()):
 			var seg := _reload_segment_nodes[i]
 			if is_instance_valid(seg) and seg.material_override is StandardMaterial3D:
 				var filled := reload_progress >= float(i) / float(seg_count)
@@ -298,7 +356,7 @@ func _on_weapon_ammo_changed(_current: int, _max_ammo: int, is_reloading: bool, 
 func _start_dash(move_3d: Vector3) -> void:
 	is_dashing = true
 	dash_timer = dash_duration
-	invuln_timer = 0.30 if has_phase_step else 0.22
+	invuln_timer = Balance.units.player.phase_invuln if has_phase_step else Balance.units.player.dash_invuln
 	dash_charges -= 1
 	dash_recharge_timer = 0.0
 	dash_dir = move_3d.normalized() if move_3d.length() > 0.1 else aim_direction.normalized()
@@ -319,11 +377,16 @@ func take_damage(amount: float, is_hazard: bool = false) -> bool:
 	if is_dead or combat_locked or is_invulnerable() or amount <= 0.0:
 		return false
 	var had_shield := shield > 0.0
-	var dmg := amount * (0.75 if (is_hazard and has_hazard_resistance) else 1.0)
+	var dmg := amount * (float(Balance.units.player.hazard_scale) if (is_hazard and has_hazard_resistance) else 1.0)
 	if is_hazard and has_status_resistance:
-		dmg *= 0.85
+		dmg *= Balance.units.player.status_scale
 	if has_adaptive_armor and shield > 0.0:
-		dmg *= 0.88
+		dmg *= Balance.units.player.armor_scale
+	var shield_skill = _skill_for("sophon_scatter")
+	if shield_skill != null and shield_skill.temp_shield > 0:
+		var buffer := minf(dmg, shield_skill.temp_shield)
+		shield_skill.temp_shield -= buffer
+		dmg -= buffer
 	if shield > 0.0:
 		var absorbed := minf(shield, dmg)
 		shield -= absorbed
@@ -332,13 +395,13 @@ func take_damage(amount: float, is_hazard: bool = false) -> bool:
 		hp = maxf(hp - dmg, 0.0)
 	if hp <= 0.0 and has_second_wind and not _second_wind_used:
 		_second_wind_used = true
-		hp = max_hp * 0.30
-		invuln_timer = maxf(invuln_timer, 0.8)
-	if has_emergency_shield and not _emergency_used and hp > 0.0 and hp <= max_hp * 0.25:
+		hp = max_hp * Balance.units.player.second_wind
+		invuln_timer = maxf(invuln_timer, Balance.units.player.second_invuln)
+	if has_emergency_shield and not _emergency_used and hp > 0.0 and hp <= max_hp * Balance.units.player.emergency_limit:
 		_emergency_used = true
-		shield = minf(max_shield, shield + 30.0)
-		invuln_timer = maxf(invuln_timer, 0.6)
-	post_hit_iframes = 0.35 if has_status_resistance else 0.25
+		shield = minf(max_shield, shield + Balance.units.player.emergency_shield)
+		invuln_timer = maxf(invuln_timer, Balance.units.player.emergency_invuln)
+	post_hit_iframes = Balance.units.player.status_protect if has_status_resistance else Balance.units.player.hit_protect
 	health_changed.emit(hp, max_hp, shield, max_shield)
 	_hit_flash_timer = 0.12
 	VfxManager.flash_unit(_visual_pivot, 0.12, VfxManager.COL_DANGER)
@@ -349,6 +412,13 @@ func take_damage(amount: float, is_hazard: bool = false) -> bool:
 		VfxManager.spawn_shield_break(global_position)
 	if hp <= 0.0:
 		is_dead = true
+		if weapon != null:
+			weapon.stop_firing()
+		var loadout = arena.get("loadout") if is_instance_valid(arena) else null
+		if loadout != null:
+			loadout.stop()
+		elif skills != null:
+			skills.stop()
 		VfxManager.request_shake(VfxManager.ShakeTier.HEAVY)
 		VfxManager.spawn_burst(global_position + Vector3(0.0, 0.75, 0.0), VfxManager.COL_AMBER, 24, {"lifetime": 0.55})
 		player_died.emit()
@@ -367,7 +437,7 @@ func restore_full() -> void:
 func on_enemy_killed() -> void:
 	var restore := max_shield * shield_on_kill_ratio
 	if has_shield_recovery:
-		restore += 2.0
+		restore += Balance.units.player.shield_recovery
 	if restore > 0.0:
 		shield = minf(max_shield, shield + restore)
 		health_changed.emit(hp, max_hp, shield, max_shield)

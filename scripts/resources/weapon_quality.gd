@@ -1,8 +1,9 @@
 extends Resource
 
+const Balance = preload("res://scripts/systems/balance_config.gd")
+
 @export var names: PackedStringArray
 @export var subtiers: PackedInt32Array
-@export_range(0.0, 20.0) var overflow_damage_percent_per_step: float = 2.0
 
 
 func max_upgrade_steps() -> int:
@@ -23,7 +24,7 @@ func rank(upgrade_steps: int) -> Dictionary:
 				"name": names[index],
 				"subtier": remaining + 1,
 				"overflow": overflow,
-				"overflow_damage_percent": overflow * overflow_damage_percent_per_step,
+				"overflow_damage_percent": overflow * float(Balance.growth.upgrade.overflow_percent),
 			}
 		remaining -= subtiers[index]
 	return {}

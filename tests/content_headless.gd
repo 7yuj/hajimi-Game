@@ -21,8 +21,10 @@ func _ready() -> void:
 func _run() -> void:
 	_test_weapons_and_cards()
 	_test_weights_and_affixes()
+	await _test_v3_loadouts()
 	await _test_all_encounters()
 	await _test_boss_patterns()
+	await _test_peak_threat()
 	print("Content headless: %d checks, %d failures" % [_checks, _failures])
 	get_tree().quit(0 if _failures == 0 else 1)
 
@@ -42,7 +44,7 @@ func _test_weapons_and_cards() -> void:
 		if card.weapon_id.is_empty() and card.max_copies == 0:
 			repeatable_common += 1
 	_expect(card_ids.size() == 24 and cards_per_branch.get("", 0) == 8, "24 cards, eight universal")
-	_expect(repeatable_common == 3, "three evergreen offers after capped cards")
+	_expect(repeatable_common == 0, "all V3 cards have a cap")
 
 	for weapon in Content.weapons:
 		var id := weapon.id
@@ -56,12 +58,11 @@ func _test_weapons_and_cards() -> void:
 				for _copy in card.max_copies:
 					spent_cards.append(card.id)
 		var fallback := Content.card_choices(id, spent_cards, 301)
-		_expect(fallback.size() == 3, "pity offers when capped cards are exhausted " + id)
-		for selected in fallback:
-			_expect(not selected in spent_cards and card_ids[selected].weapon_id.is_empty(), "eligible fallback card " + selected)
+		_expect(fallback.is_empty(), "no card exceeds its cap after exhaustion " + id)
 		for seed_value in 8:
 			var offer := Content.card_choices(id, [], seed_value)
 			_expect(offer.size() == 3 and offer == Content.card_choices(id, [], seed_value), "repeatable three-card offer " + id)
+			_expect(offer.any(func(cid): return card_ids[cid].weapon_id == id), "special guaranteed " + id)
 			for selected in offer:
 				_expect(card_ids[selected].weapon_id in ["", id], "compatible card " + selected)
 
@@ -83,6 +84,115 @@ func _test_weapons_and_cards() -> void:
 	_expect(is_equal_approx(rank_overflow["damage_mult"] - rank_max["damage_mult"], 0.02), "one overflow increment applied")
 
 
+func _test_v3_loadouts() -> void:
+	var balance := preload("res://scripts/systems/balance_config.gd")
+	var max_nodes := {}
+	for id in Tech.BRANCHES:
+		max_nodes[id] = 20
+	var bad: Dictionary = balance.weapons.duplicate(true)
+	bad.gravity_collapse.mode_parameters.erase("tick_ratio")
+	_expect(not balance.validate("weapons", bad).is_empty(), "reject missing mode field")
+	bad = balance.weapons.duplicate(true)
+	bad.sophon_scatter.mode_parameters.pellet_count = 1.5
+	_expect(not balance.validate("weapons", bad).is_empty(), "reject fractional counts")
+	bad = balance.weapons.duplicate(true)
+	bad.floating_sentry.milestone_bonuses[0] = {"typo": 1}
+	_expect(not balance.validate("weapons", bad).is_empty(), "reject unknown milestone")
+	bad = balance.skills.duplicate(true)
+	bad.weapons.light_sniper.active.erase("leap")
+	_expect(not balance.validate("weapon_skills", bad).is_empty(), "reject missing leap")
+	_expect(balance.weapons.is_read_only() and balance.skills.weapons.sophon_scatter.active.base.is_read_only(), "frozen V3 data")
+	var arena := Arena.instantiate()
+	add_child(arena)
+	arena.setup_stage("battle_1", "battle", {"chapter": 1}, {}, true, true)
+	var player: Node3D = arena.get_player()
+	var w: Node3D = player.weapon
+	var skills := {}
+	for definition in Content.weapons:
+		var id := definition.id
+		var base: Dictionary = balance.weapons[id]
+		var mods := Combat.build_combat_modifiers(Content, {"weapon_id": id}, {})
+		var original: Node3D = w.visual.model
+		player.apply_run_modifiers(mods, arena, arena.camera)
+		_expect(not is_instance_valid(original), "previous visual released " + id)
+		_expect(w.weapon_id == id and w.fire_mode == definition.fire_mode, "mode " + id)
+		_expect(is_equal_approx(w.base_damage, base.damage) and is_equal_approx(w.damage_mult, 1.0), "base " + id)
+		_expect(is_equal_approx(w.shots_per_second, base.shots_per_second) and w.max_ammo == base.magazine_size and is_equal_approx(w.reload_duration, base.reload_seconds), "cadence " + id)
+		_expect(definition.model_path.get_file().get_basename() == id, "asset id " + id)
+		var visual: Node3D = w.visual
+		_expect(visual.get_parent() is BoneAttachment3D and visual.get_parent().bone_name == "ArmR", "arm attachment " + id)
+		_expect(visual.get_child_count() == 1 and visual.model != null, "single model " + id)
+		if visual.model == null:
+			continue
+		var meshes: Array = visual.model.find_children("*", "MeshInstance3D", true, false)
+		_expect(meshes.size() == 1, "single body without display satellites " + id)
+		if meshes.is_empty():
+			continue
+		var mesh: Mesh = meshes[0].mesh
+		var box := mesh.get_aabb()
+		_expect(box.size.z > 0.95 and box.size.z < 1.4 and box.position.z < -0.68, "scale and facing " + id)
+		_expect(mesh.get_surface_count() <= 2, "material budget " + id)
+		var triangles := 0
+		var palette := false
+		var transparent := false
+		var gradient := {}
+		for surface in mesh.get_surface_count():
+			var arrays := mesh.surface_get_arrays(surface)
+			triangles += arrays[Mesh.ARRAY_INDEX].size() / 3
+			var mat := meshes[0].get_active_material(surface) as StandardMaterial3D
+			if mat:
+				if mat.albedo_texture and mat.emission_enabled and mat.emission_texture and mat.metallic_texture:
+					palette = true
+				if mat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+					transparent = true
+				if mat.vertex_color_use_as_albedo and arrays[Mesh.ARRAY_COLOR]:
+					for color in arrays[Mesh.ARRAY_COLOR]:
+						gradient[color] = true
+		_expect(palette and triangles > 0 and triangles < 5000, "palette and triangle budget " + id)
+		_expect(transparent == (id in ["gravity_collapse", "dimensional_blockade"]), "transparent detail " + id)
+		if id == "droplet_resonance":
+			_expect(gradient.size() > 10, "water gradient preserved")
+		var full := Combat.build_combat_modifiers(Content, {"weapon_id": id, "upgrade_steps": 18}, {"branch_nodes": max_nodes})
+		player.apply_run_modifiers(full, arena, arena.camera)
+		_expect(is_equal_approx(w.damage_mult, 3.108), "rank 18 full tech damage once " + id)
+		_expect(is_equal_approx(w.crit_chance, 0.374 if id == "light_sniper" else 0.294), "crit " + id)
+		match id:
+			"pulse_assault":
+				_expect(w.max_ammo == 28 and is_equal_approx(w.shots_per_second, 8.4) and is_equal_approx(w.chain_ratio, 0.35), id)
+			"light_sniper":
+				_expect(w.pierce_count == 6 and is_equal_approx(w.charge_duration, 0.48 / 1.12), id)
+			"sophon_scatter":
+				_expect(w.pellet_count == 10 and is_equal_approx(w.scatter_knockback, 5.4) and is_equal_approx(w.spread_degrees, 33.44), id)
+			"curvature_laser":
+				_expect(w.beam_range == 17 and is_equal_approx(w.max_heat_damage_bonus, 1.25) and is_equal_approx(w.heat_ramp_seconds, 1.3 / 1.18), id)
+			"gravity_collapse":
+				_expect(w.pull_radius == 5.25 and is_equal_approx(w.echo_ratio, 0.35), id)
+			"droplet_resonance":
+				_expect(w.bounce_count == 6 and is_equal_approx(w.bounce_radius, 5.9) and is_equal_approx(w.bounce_damage_retention, 0.85), id)
+			"floating_sentry":
+				_expect(w._drones.size() == 4 and visual.satellites.size() == 2 and is_equal_approx(w.drone_rate, 2.82) and w.mark_seconds == 5, id)
+				for drone in w._drones:
+					_expect(drone.node.get_child(0).mesh in visual.satellites, "satellite copied from GLB")
+			"dimensional_blockade":
+				_expect(is_equal_approx(w.trap_radius, 2.6) and w.trap_seconds == 4 and is_equal_approx(w.wave_width, 3.7) and is_equal_approx(w.trap_slow_ratio, 0.52), id)
+		for slot in ["passive", "active", "ultimate"]:
+			var skill: Dictionary = balance.skills.weapons[id][slot]
+			skills[skill.name] = true
+			skills[skill.leap_name] = true
+		var with_card := Combat.build_combat_modifiers(Content, {"weapon_id": id, "upgrade_steps": 18, "selected_cards": ["civilization_fire"]}, {"branch_nodes": max_nodes})
+		_expect(is_equal_approx(with_card.damage_mult, 2.22 * 1.52) and definition.magazine_size == base.magazine_size, "stack without baseline mutation " + id)
+		var before := int(w.current_ammo)
+		_expect(w.try_fire(Vector3.FORWARD) and w.current_ammo == before - 1, "fire full-tech loadout " + id)
+		_expect(is_equal_approx(w.fire_cooldown, 1.0 / w.shots_per_second) and is_equal_approx(w.post_fire_recovery, base.recovery_seconds), "cooldown and recovery " + id)
+		_expect(not w.try_fire(Vector3.FORWARD) and w.current_ammo == before - 1, "no duplicate one-frame shot " + id)
+		w.start_reload()
+		w._physics_process(w.reload_duration)
+		_expect(not w.is_reloading and w.current_ammo == w.max_ammo, "reload " + id)
+	_expect(skills.size() == 48, "24 skills and 24 named leaps")
+	arena.queue_free()
+	await get_tree().process_frame
+
+
 func _test_weights_and_affixes() -> void:
 	var nodes := {}
 	var branch_costs := {}
@@ -99,9 +209,9 @@ func _test_weights_and_affixes() -> void:
 	_expect(Tech.node_definition("light_sniper", 1)["stat"] != Tech.node_definition("gravity_collapse", 1)["stat"], "branch-specific progression")
 
 	var expected := [
-		[[2, 4, 7, 2], [2, 4, 8, 2], [3, 6, 10, 3]],
-		[[3, 5, 8, 2], [3, 6, 9, 2], [4, 7, 12, 3], [5, 9, 15, 3]],
-		[[4, 6, 9, 2], [4, 7, 10, 2], [6, 9, 13, 3], [7, 11, 17, 3]],
+		[[0, 0, 1, 0], [0, 0, 2, 0], [0, 0, 3, 0]],
+		[[0, 0, 1, 0], [0, 0, 2, 0], [0, 0, 3, 0], [0, 0, 4, 0]],
+		[[0, 0, 1, 0], [0, 0, 2, 0], [0, 0, 3, 0], [0, 0, 4, 0]],
 	]
 	var covered_affixes := {}
 	for chapter in range(1, 4):
@@ -142,7 +252,8 @@ func _test_all_encounters() -> void:
 			if not Map.is_effective(kind):
 				continue
 			chapter_count += 1
-			var waves := Encounters.waves(chapter, id)
+			mods["battle_number"] = counts.reduce(func(a, b): return a + b, 0) + chapter_count
+			var waves := Encounters.waves(chapter, id, mods["battle_number"])
 			_expect(not waves.is_empty(), "waves configured %d:%s" % [chapter, id])
 			if waves.is_empty():
 				continue
@@ -187,9 +298,9 @@ func _test_all_encounters() -> void:
 						_expect(anim.current_animation_position > 0.2, "subsequent damage does not restart transformation")
 					if enemy.is_boss:
 						_expect(enemy.boss_ai.id == Encounters.boss_id(chapter), "chapter Boss attached to arena")
-						_expect(is_equal_approx(enemy.max_hp, float(enemy.boss_ai.profile["hp"]) * expected_health_factor), "Boss receives quality and elite affixes")
+						_expect(is_equal_approx(enemy.max_hp, 6000.0 * [1, 2, 4][chapter - 1] * expected_health_factor), "Boss receives quality and elite affixes")
 					elif enemy.archetype == "elite":
-						_expect(is_equal_approx(enemy.max_hp, 125.0 * expected_health_factor), "elite receives quality and affixes")
+						_expect(is_equal_approx(enemy.max_hp, 900.0 * [1, 2, 4][chapter - 1] * expected_health_factor), "elite receives quality and affixes")
 				_expect(spawned == expected_wave, "actual enemy order %d:%s" % [chapter, id])
 				_expect(completed.is_empty(), "completion waits for last enemy")
 				for enemy in live:
@@ -199,7 +310,7 @@ func _test_all_encounters() -> void:
 			await get_tree().process_frame
 		counts.append(chapter_count)
 		_expect(chapter_models.size() == 10, "all ten models spawn in chapter %d (found %d)" % [chapter, chapter_models.size()])
-		_expect(transformation_count == (2 if chapter == 1 else 0), "chapter %d transformation count" % chapter)
+		_expect(transformation_count == (6 if chapter == 1 else 0), "chapter %d transformation count" % chapter)
 	_expect(counts == [6, 6, 7] and distinct.size() == 19, "all 19 distinct chapter encounters")
 
 
@@ -239,6 +350,25 @@ func _test_boss_patterns() -> void:
 		arena.queue_free()
 		await get_tree().process_frame
 	_expect(movement[0] != movement[1] and movement[1] != movement[2] and movement[0] != movement[2], "three distinct Boss movement patterns")
+
+
+func _test_peak_threat() -> void:
+	var arena := Arena.instantiate()
+	add_child(arena)
+	var map := Map.generate(Content, 82, 3, Map.Tier.RED)
+	map.enemy_affixes = []
+	var mods := Combat.build_combat_modifiers(Content, {"threat_level":26, "effective_clears":18}, {})
+	arena.setup_stage("boss", "boss", map, mods, false, true)
+	var live: Array[Node3D] = arena.get_living_enemies()
+	_expect(live.size() == 7 and live[0].is_boss, "real final room support slots")
+	for enemy in live:
+		var baseline := {"boss":6000, "elite":900, "rusher":300, "sentinel":300, "warden":420, "interceptor":240, "artillery":330}
+		_expect(is_equal_approx(enemy.max_hp, baseline[enemy.archetype] * 4 * 1.9 * 3), "max threat health " + enemy.archetype)
+		_expect(is_equal_approx(enemy._damage_scale, 1.45 * 1.36 * 1.145), "damage never uses HP factors")
+	var boss: Node3D = arena.spawn_enemy("boss", Vector3.ZERO, 190, ["reinforced","phase_guard"], "deadline_sentinel")
+	_expect(is_equal_approx(boss.max_hp, 166896.0) and is_equal_approx(boss._damage_taken, 0.86), "affixes stack once on peak threat")
+	arena.queue_free()
+	await get_tree().process_frame
 
 
 func _expect(condition: bool, label: String) -> void:

@@ -22,6 +22,8 @@ const SAFE_ZONE_POS := Vector3(0.0, 0.0, 8.0)
 const SAFE_ZONE_RADIUS := 3.6
 const ARENA_HALF := 13.5
 
+var skills
+var loadout
 var headless_mode: bool = false
 var node_id: String = "battle_1"
 var node_kind: String = "battle"
@@ -63,6 +65,24 @@ func _exit_tree() -> void:
 	# 仅当当前场地仍绑定在 VfxManager 时清理，避免旧场地延迟退出时误清下一场顿帧与特效
 	if VfxManager._stage == self:
 		VfxManager.clear_stage_vfx()
+
+
+func skill_field_scale(pos: Vector3, orb: bool) -> float:
+	if loadout != null and loadout.running:
+		return loadout.field_scale(pos, orb)
+	return skills.field_scale(pos, orb) if skills != null and skills.running else 1.0
+
+
+func skill_windup_scale(enemy) -> float:
+	if loadout != null and loadout.running:
+		return loadout.windup_scale(enemy)
+	return skills.windup_scale(enemy) if skills != null and skills.running else 1.0
+
+
+func skill_collision(enemy) -> void:
+	var runtime = loadout.runtime_for("sophon_scatter") if loadout != null else skills
+	if runtime != null:
+		runtime.collision(enemy)
 
 
 func is_combat_locked() -> bool:
@@ -107,7 +127,7 @@ func setup_stage(p_node_id: String, p_kind: String, p_map: Dictionary, p_mods: D
 	if is_revisit:
 		_combat_finished = true
 	else:
-		_waves = Encounters.waves(int(map_data.get("chapter", 1)), node_id)
+		_waves = Encounters.waves(int(map_data.get("chapter", 1)), node_id, int(mods.get("battle_number", 0)))
 		_wave_index = 0
 		if _waves.is_empty():
 			push_error("No combat waves for chapter %s, node %s." % [map_data.get("chapter", 1), node_id])
@@ -218,6 +238,7 @@ func _build_environment() -> void:
 		add_child(floor_mesh)
 
 	var safe_ring := MeshInstance3D.new()
+	safe_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var torus := TorusMesh.new()
 	torus.inner_radius = SAFE_ZONE_RADIUS - 0.12
 	torus.outer_radius = SAFE_ZONE_RADIUS
@@ -371,12 +392,13 @@ func _spawn_next_wave() -> void:
 	var wave: Array = _waves[_wave_index]
 	_wave_index += 1
 	var chapter := int(map_data.get("chapter", 1))
-	var strength_pct := int(map_data.get("enemy_strength_percent", 100))
+	# Standalone arena previews omit the tier. Generated maps require both multipliers.
+	var strength_pct := int(map_data["enemy_strength_percent"]) if map_data.has("tier") else int(map_data.get("enemy_strength_percent", 100))
 	var enemy_affixes: Array = map_data.get("enemy_affixes", [])
 	var positions := [
 		Vector3(0.0, 0.0, -7.0), Vector3(-6.0, 0.0, -5.0),
 		Vector3(6.0, 0.0, -5.0), Vector3(-4.5, 0.0, -2.5),
-		Vector3(4.5, 0.0, -2.5), Vector3(0.0, 0.0, -3.5),
+		Vector3(4.5, 0.0, -2.5), Vector3(0.0, 0.0, -3.5), Vector3(-4.0, 0.0, -2.5),
 	]
 	if chapter == 3:
 		match node_id:
@@ -390,6 +412,8 @@ func _spawn_next_wave() -> void:
 				positions[1] = Vector3(-7.1, 0.0, -4.7)
 				positions[2] = Vector3(3.6, 0.0, -5.0)
 				positions[3] = Vector3(7.8, 0.0, -3.0)
+				positions[4] = Vector3(7.0, 0.0, 1.0)
+				positions[6] = Vector3(-7.0, 0.0, 1.0)
 	for index in wave.size():
 		var kind: String = wave[index]
 		var affixes: Array = enemy_affixes if kind in ["elite", "boss"] else []
@@ -403,7 +427,8 @@ func spawn_enemy(kind: String, pos: Vector3, strength_pct: int = 100, affixes: A
 	var enemy := EnemyScene.instantiate()
 	add_child(enemy)
 	enemy.global_position = pos
-	enemy.configure(kind, strength_pct, affixes, self, boss_id, int(map_data.get("chapter", 1)), visual)
+	enemy.configure(kind, strength_pct, affixes, self, boss_id, int(map_data.get("chapter", 1)), visual,
+		int(map_data["enemy_damage_percent"]) if map_data.has("tier") else 100, int(mods.get("threat_level", 0)))
 	enemy.killed.connect(_on_enemy_killed)
 	if enemy.is_boss and enemy.has_signal("boss_attack_telegraphed"):
 		enemy.boss_attack_telegraphed.connect(func(pattern: String, dir: Vector3, seconds: float): _spawn_boss_telegraph(enemy, pattern, dir, seconds))
@@ -414,6 +439,8 @@ func spawn_enemy(kind: String, pos: Vector3, strength_pct: int = 100, affixes: A
 
 func _on_enemy_killed(enemy: Node3D, _by_hazard: bool) -> void:
 	_enemies.erase(enemy)
+	if skills != null and skills.running:
+		skills.on_kill(enemy)
 	if enemy.is_boss:
 		_clear_boss_telegraph(enemy)
 	if is_instance_valid(player) and player.has_method("on_enemy_killed"):
@@ -464,6 +491,7 @@ func trigger_gravity_wave() -> void:
 	_gravity_wave_hit.clear()
 	if _gravity_wave_mesh == null:
 		_gravity_wave_mesh = MeshInstance3D.new()
+		_gravity_wave_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var torus := TorusMesh.new()
 		torus.inner_radius = 0.88
 		torus.outer_radius = 1.0
@@ -570,9 +598,9 @@ func _spawn_boss_telegraph(boss: Node3D, pattern: String, dir: Vector3, _seconds
 	root.name = "BossTelegraph"
 	root.set_meta(&"vfx_ignore", true)
 	root.position = Vector3(0.0, 0.04, 0.0)
-	var attack: Dictionary = BossAI.ATTACKS.get(pattern, {"orbs": 6, "arc": 360.0})
-	var arc_deg: float = float(attack.get("arc", 360.0))
-	var orbs: int = int(attack.get("orbs", 6))
+	var attack: Dictionary = BossAI.ATTACKS[pattern]
+	var arc_deg: float = float(attack["arc"])
+	var orbs: int = int(attack["orbs"])
 	var offset_deg: float = float(attack.get("offset", 0.0))
 	var aim: Vector3 = Vector3(dir.x, 0.0, dir.z).normalized()
 	if aim.length() < 0.01:
@@ -594,6 +622,7 @@ func _spawn_boss_telegraph(boss: Node3D, pattern: String, dir: Vector3, _seconds
 	boss.add_child(root)
 	if pattern == "charge":
 		var lane := MeshInstance3D.new()
+		lane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var box := BoxMesh.new()
 		box.size = Vector3(1.8, 0.035, 11.0)
 		lane.mesh = box
@@ -606,6 +635,7 @@ func _spawn_boss_telegraph(boss: Node3D, pattern: String, dir: Vector3, _seconds
 		root.add_child(pivot)
 		pivot.look_at(root.global_position + aim, Vector3.UP)
 		var fill := MeshInstance3D.new()
+		fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var fbox := BoxMesh.new()
 		fbox.size = Vector3(1.52, 0.045, 11.0)
 		fill.mesh = fbox
@@ -617,6 +647,7 @@ func _spawn_boss_telegraph(boss: Node3D, pattern: String, dir: Vector3, _seconds
 	elif is_equal_approx(arc_deg, 360.0):
 		fill_is_radial = true
 		var ring := MeshInstance3D.new()
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var torus := TorusMesh.new()
 		torus.inner_radius = 4.6
 		torus.outer_radius = 5.0
@@ -625,6 +656,7 @@ func _spawn_boss_telegraph(boss: Node3D, pattern: String, dir: Vector3, _seconds
 		root.add_child(ring)
 
 		var fill := MeshInstance3D.new()
+		fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var cyl := CylinderMesh.new()
 		cyl.top_radius = 4.75
 		cyl.bottom_radius = 4.75
@@ -640,6 +672,7 @@ func _spawn_boss_telegraph(boss: Node3D, pattern: String, dir: Vector3, _seconds
 		for i in orbs:
 			var strip_dir: Vector3 = aim.rotated(Vector3.UP, -arc_rad * 0.5 + arc_rad * float(i) / divisor)
 			var strip := MeshInstance3D.new()
+			strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			var box := BoxMesh.new()
 			box.size = Vector3(0.36, 0.035, 9.0)
 			strip.mesh = box
@@ -652,6 +685,7 @@ func _spawn_boss_telegraph(boss: Node3D, pattern: String, dir: Vector3, _seconds
 			root.add_child(pivot)
 			pivot.look_at(root.global_position + strip_dir, Vector3.UP)
 			var fill := MeshInstance3D.new()
+			fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			var fbox := BoxMesh.new()
 			fbox.size = Vector3(0.24, 0.048, 9.0)
 			fill.mesh = fbox

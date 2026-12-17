@@ -369,7 +369,6 @@ func _update_detail() -> void:
 	var suffix := "%" if String(node["stat"]).ends_with("_percent") else ""
 	_effect.text = "+%s%s" % [_format_number(float(node["amount"])), suffix]
 	var state := "已研究" if _selected <= count else ("可研究" if _selected == count + 1 and _points >= cost else "待解锁")
-	_status.text = "第 %d 阶 / 节点 %02d    %s" % [floori((_selected - 1) / 5.0) + 1, _selected, state]
 	if _selected <= count:
 		_requirement.text = "加成已计入机体。"
 	elif _selected > count + 1:
@@ -378,7 +377,8 @@ func _update_detail() -> void:
 		_requirement.text = "还差 %d 科技点。" % (cost - _points)
 	else:
 		_requirement.text = "消耗 %d 科技点，研究后立即存档。" % cost
-	var tier := floori((_selected - 1) / 5.0)
+	var tier := Tech.WEAPON_MILESTONES.find_custom(func(n): return _selected <= n)
+	_status.text = "第 %d 阶 / 节点 %02d    %s" % [tier + 1, _selected, state]
 	var milestone: int = Tech.WEAPON_MILESTONES[tier]
 	var title: String = WEAPON_MILESTONES[Tech.BRANCHES.find(branch_id)][tier]
 	_milestone_title.text = "%02d 里程碑 · %s" % [milestone, title]
